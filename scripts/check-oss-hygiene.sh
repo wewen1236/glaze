@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-echo "==> Running Verge Glass Open-Source Hygiene Gate..."
+echo "==> Running Glaze Open-Source Hygiene Gate..."
 
 FAIL=0
 

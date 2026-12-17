@@ -239,13 +239,13 @@ impl Settings {
 }
 
 pub fn data_dir() -> Result<PathBuf> {
-    if let Some(custom) = std::env::var_os("VERGE_GLASS_DATA_DIR") {
+    if let Some(custom) = std::env::var_os("GLAZE_DATA_DIR") {
         if !custom.is_empty() {
             return Ok(PathBuf::from(custom));
         }
     }
     let home = std::env::var_os("HOME").context("没有找到用户目录")?;
-    Ok(PathBuf::from(home).join("Library/Application Support/Verge Glass"))
+    Ok(PathBuf::from(home).join("Library/Application Support/Glaze"))
 }
 
 pub fn private_dir(path: &Path) -> Result<()> {
@@ -292,7 +292,7 @@ pub fn download(url: &str) -> Result<String> {
         .timeout(Duration::from_secs(20))
         .https_only(true)
         .redirect(reqwest::redirect::Policy::limited(5))
-        .user_agent("mihomo VergeGlass/0.1")
+        .user_agent("mihomo Glaze/0.1")
         .build()?;
     let response = client
         .get(url)

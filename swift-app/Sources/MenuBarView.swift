@@ -1,19 +1,66 @@
 import AppKit
 import SwiftUI
 
+/// Crisp macOS monochrome template icon echoing Glaze's interlocking twin-loop mark.
+enum GlazeMenuBarGlyph {
+    static let runningImage: NSImage = makeTwinLoop(active: true)
+    static let stoppedImage: NSImage = makeTwinLoop(active: false)
+
+    private static func makeTwinLoop(active: Bool) -> NSImage {
+        let size = NSSize(width: 18, height: 18)
+        let img = NSImage(size: size, flipped: false) { rect in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            ctx.setAllowsAntialiasing(true)
+            ctx.setShouldAntialias(true)
+
+            let center = CGPoint(x: rect.midX, y: rect.midY)
+            let pill = CGRect(x: -7.2, y: -3.2, width: 14.4, height: 6.4)
+            let radius: CGFloat = 3.2
+
+            let strokeColor = NSColor.black.withAlphaComponent(active ? 1.0 : 0.48).cgColor
+            ctx.setStrokeColor(strokeColor)
+            ctx.setLineWidth(active ? 1.75 : 1.45)
+
+            // First tilted loop (+45 deg)
+            ctx.saveGState()
+            ctx.translateBy(x: center.x, y: center.y)
+            ctx.rotate(by: .pi / 4)
+            let p1 = CGPath(roundedRect: pill, cornerWidth: radius, cornerHeight: radius, transform: nil)
+            ctx.addPath(p1)
+            ctx.strokePath()
+            ctx.restoreGState()
+
+            // Second interlocking loop (-45 deg)
+            ctx.saveGState()
+            ctx.translateBy(x: center.x, y: center.y)
+            ctx.rotate(by: -.pi / 4)
+            let p2 = CGPath(roundedRect: pill, cornerWidth: radius, cornerHeight: radius, transform: nil)
+            ctx.addPath(p2)
+            ctx.strokePath()
+            ctx.restoreGState()
+
+            // Crisp active center node dot when running
+            if active {
+                ctx.setFillColor(NSColor.black.cgColor)
+                ctx.fillEllipse(in: CGRect(x: center.x - 1.4, y: center.y - 1.4, width: 2.8, height: 2.8))
+            }
+            return true
+        }
+        img.isTemplate = true
+        return img
+    }
+}
+
 struct MenuBarLabelView: View {
     @Environment(AppStore.self) private var store
 
-    private var iconName: String {
-        if store.status.drift_alert != nil || store.startupError != nil {
-            return "exclamationmark.triangle.fill"
-        }
-        return store.status.isRunning ? "bolt.horizontal.circle.fill" : "bolt.horizontal.circle"
-    }
-
     var body: some View {
         HStack(spacing: 4) {
-            Image(systemName: iconName)
+            if store.status.drift_alert != nil || store.startupError != nil {
+                Image(systemName: "exclamationmark.triangle.fill")
+            } else {
+                Image(nsImage: store.status.isRunning ? GlazeMenuBarGlyph.runningImage : GlazeMenuBarGlyph.stoppedImage)
+            }
             if store.settings.show_menubar_speed && store.status.isRunning {
                 Text(formatRate(store.telemetry.down_rate))
                     .font(.caption2)
@@ -40,7 +87,7 @@ struct MenuBarPopoverView: View {
                                     : (store.status.isRunning ? Color.green : Color.secondary.opacity(0.45))
                             )
                             .frame(width: 8, height: 8)
-                        Text(store.status.isRunning ? "Verge Glass 运行中" : "Verge Glass 已停止")
+                        Text(store.status.isRunning ? "Glaze 运行中" : "Glaze 已停止")
                             .font(.headline)
                     }
                     Text(

@@ -235,7 +235,7 @@ struct MainView: View {
             Image(systemName: "lock.shield.fill")
                 .font(.system(size: 40))
                 .foregroundStyle(.orange)
-            Text("无法启动 Verge Glass")
+            Text("无法启动 Glaze")
                 .font(.title2.bold())
             Text(message)
                 .font(.body)

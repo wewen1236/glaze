@@ -443,7 +443,7 @@ fn open_tunnel(tunnel: &config::Tunnel, log: &File) -> Result<(ChildGuard, u16)>
 }
 
 pub fn executable() -> Result<PathBuf> {
-    if let Some(custom) = std::env::var_os("VERGE_GLASS_MIHOMO") {
+    if let Some(custom) = std::env::var_os("GLAZE_MIHOMO") {
         let p = PathBuf::from(custom);
         if p.is_file() {
             return Ok(p);
@@ -467,7 +467,7 @@ pub fn executable() -> Result<PathBuf> {
     candidates
         .into_iter()
         .find(|path| path.is_file())
-        .context("找不到随应用打包的 Mihomo 内核（可通过 VERGE_GLASS_MIHOMO 指定路径）")
+        .context("找不到随应用打包的 Mihomo 内核（可通过 GLAZE_MIHOMO 指定路径）")
 }
 
 pub fn logs(root: &Path) -> Result<String> {

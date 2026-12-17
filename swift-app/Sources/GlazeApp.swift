@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             object: nil,
             queue: .main
         ) { [weak self] note in
-            guard let win = note.object as? NSWindow, win.title == "Verge Glass" else { return }
+            guard let win = note.object as? NSWindow, win.title == "Glaze" else { return }
             Task { @MainActor in
                 self?.store?.setWindowVisible(false)
             }
@@ -23,7 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             object: nil,
             queue: .main
         ) { [weak self] note in
-            guard let win = note.object as? NSWindow, win.title == "Verge Glass" else { return }
+            guard let win = note.object as? NSWindow, win.title == "Glaze" else { return }
             Task { @MainActor in
                 self?.store?.setWindowVisible(true)
             }
@@ -48,13 +48,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-struct VergeGlassApp: App {
+struct GlazeApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @ViewState private var store = AppStore()
     @Environment(\.openWindow) private var openWindow
 
     var body: some Scene {
-        Window("Verge Glass", id: "main") {
+        Window("Glaze", id: "main") {
             MainView()
                 .environment(store)
                 .frame(minWidth: 880, minHeight: 600)
@@ -121,11 +121,11 @@ struct VergeGlassApp: App {
 }
 
 @main
-enum VergeGlassLauncher {
+enum GlazeLauncher {
     static func main() {
         if CommandLine.arguments.contains("--self-test") {
             exit(AppStore.runSelfTestCLI())
         }
-        VergeGlassApp.main()
+        GlazeApp.main()
     }
 }

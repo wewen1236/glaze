@@ -3,8 +3,8 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
-APP_BUNDLE="$REPO_ROOT/dist/Verge Glass.app"
-APP_BIN="$APP_BUNDLE/Contents/MacOS/VergeGlass"
+APP_BUNDLE="$REPO_ROOT/dist/Glaze.app"
+APP_BIN="$APP_BUNDLE/Contents/MacOS/Glaze"
 MIHOMO_BIN="$APP_BUNDLE/Contents/MacOS/mihomo"
 
 resolve_cargo() {
@@ -29,11 +29,11 @@ resolve_cargo() {
 
 usage() {
   cat <<'EOF'
-Usage: control-verge <subcommand> [options]
+Usage: control-glaze <subcommand> [options]
 
 Subcommands:
   seed        --run-id <id>                       Create disposable data dir + valid seed profile
-  launch      --run-id <id>                       Build if missing and launch isolated VergeGlass instance
+  launch      --run-id <id>                       Build if missing and launch isolated Glaze instance
   doctor      --run-id <id>                       Read-only health check on launched instance & bundle
   oss-hygiene --artifact <path>                   Run open-source hygiene & single-layer toolbar gate
   self-test   --artifact <path>                   Run packaged --self-test and save proof transcript
@@ -45,7 +45,7 @@ EOF
 }
 
 run_dir() {
-  echo "/tmp/verge-glass-verify-$1"
+  echo "/tmp/glaze-verify-$1"
 }
 
 cmd_seed() {
@@ -130,7 +130,7 @@ cmd_launch() {
     fi
   fi
 
-  VERGE_GLASS_DATA_DIR="$dir" VERGE_GLASS_MIHOMO="$MIHOMO_BIN" \
+  GLAZE_DATA_DIR="$dir" GLAZE_MIHOMO="$MIHOMO_BIN" \
     "$APP_BIN" >"$dir/stdout.log" 2>"$dir/stderr.log" &
   local pid=$!
   echo "$pid" >"$dir/pid"
@@ -138,7 +138,7 @@ cmd_launch() {
   local ready=0
   for _ in $(seq 1 40); do
     if ! kill -0 "$pid" 2>/dev/null; then
-      echo "VergeGlass exited prematurely (pid=$pid)" >&2
+      echo "Glaze exited prematurely (pid=$pid)" >&2
       cat "$dir/stderr.log" >&2 || true
       exit 1
     fi
@@ -257,7 +257,7 @@ cmd_oss_hygiene() {
   set -e
 
   {
-    echo "# Verge Glass OSS Hygiene & Toolbar Invariant proof"
+    echo "# Glaze OSS Hygiene & Toolbar Invariant proof"
     echo "timestamp: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "command: bash scripts/check-oss-hygiene.sh"
     echo "exit_code: $code"
@@ -287,7 +287,7 @@ cmd_self_test() {
   set -e
 
   {
-    echo "# Verge Glass packaged --self-test proof"
+    echo "# Glaze packaged --self-test proof"
     echo "timestamp: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "command: \"$APP_BIN\" --self-test"
     echo "exit_code: $code"
@@ -313,12 +313,12 @@ cmd_seam_test() {
   resolve_cargo
   set +e
   local out
-  out="$(cd "$REPO_ROOT/rust-core" && VERGE_GLASS_MIHOMO="$MIHOMO_BIN" "$CARGO_BIN" test "${CARGO_EXTRA[@]}" 2>&1)"
+  out="$(cd "$REPO_ROOT/rust-core" && GLAZE_MIHOMO="$MIHOMO_BIN" "$CARGO_BIN" test "${CARGO_EXTRA[@]}" 2>&1)"
   local code=$?
   set -e
 
   {
-    echo "# Verge Glass Rust C-ABI Engine Seam Test proof"
+    echo "# Glaze Rust C-ABI Engine Seam Test proof"
     echo "timestamp: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "command: cargo test ${CARGO_EXTRA[*]:-}"
     echo "exit_code: $code"
@@ -357,7 +357,7 @@ try:
     print("UNEXPECTED: acquired lock while instance running")
     sys.exit(1)
 except BlockingIOError:
-    print("EXPECTED: EWOULDBLOCK on app.lock while VergeGlass instance is running")
+    print("EXPECTED: EWOULDBLOCK on app.lock while Glaze instance is running")
     sys.exit(0)
 finally:
     os.close(fd)
@@ -403,7 +403,7 @@ cmd_ui_proof() {
   lsof_lock="$(lsof -p "$pid" 2>/dev/null | grep "app.lock" || true)"
 
   {
-    echo "# Live Verge Glass macOS instance inspection"
+    echo "# Live Glaze macOS instance inspection"
     echo "timestamp: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "run_id: $run_id"
     echo "pid: $pid"

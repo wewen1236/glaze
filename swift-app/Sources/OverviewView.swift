@@ -52,7 +52,7 @@ struct OverviewView: View {
                 .font(.title2)
                 .foregroundStyle(AccentPalette.color(for: store.settings.accent))
             VStack(alignment: .leading, spacing: 3) {
-                Text("快速开始使用 Verge Glass")
+                Text("快速开始使用 Glaze")
                     .font(.headline)
                     .foregroundStyle(GlassInk.primary(colorScheme))
                 Text("直接拖拽 .yaml / .yml 文件到此窗口，或一键导入本地配置 / 剪贴板 HTTPS 订阅链接。")

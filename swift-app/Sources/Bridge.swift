@@ -137,7 +137,7 @@ private final class CallbackBox {
     init(store: AppStore) { self.store = store }
 }
 
-private let cStateCallback: VergeStateCallback = { ctx, jsonPtr in
+private let cStateCallback: GlazeStateCallback = { ctx, jsonPtr in
     guard let ctx, let jsonPtr else { return }
     let json = String(cString: jsonPtr)
     let box = Unmanaged<CallbackBox>.fromOpaque(ctx).takeUnretainedValue()
@@ -182,10 +182,10 @@ final class AppStore {
         self.callbackBox = unmanaged
 
         var errPtr: UnsafeMutablePointer<CChar>? = nil
-        let ptr = verge_engine_create(nil, nil, cStateCallback, unmanaged.toOpaque(), &errPtr)
+        let ptr = glaze_engine_create(nil, nil, cStateCallback, unmanaged.toOpaque(), &errPtr)
         if let errPtr {
             let msg = String(cString: errPtr)
-            verge_string_free(errPtr)
+            glaze_string_free(errPtr)
             self.startupError = msg
             unmanaged.release()
             self.callbackBox = nil
@@ -198,13 +198,13 @@ final class AppStore {
     func pullSnapshot() {
         guard let engine else { return }
         var errPtr: UnsafeMutablePointer<CChar>? = nil
-        if let raw = verge_engine_snapshot(engine, &errPtr) {
+        if let raw = glaze_engine_snapshot(engine, &errPtr) {
             let json = String(cString: raw)
-            verge_string_free(raw)
+            glaze_string_free(raw)
             applyRawSnapshot(json)
         } else if let errPtr {
             let msg = String(cString: errPtr)
-            verge_string_free(errPtr)
+            glaze_string_free(errPtr)
             showToast(msg, isError: true)
         }
     }
@@ -288,11 +288,11 @@ final class AppStore {
         else { return }
         var errPtr: UnsafeMutablePointer<CChar>? = nil
         let ok = str.withCString { cstr in
-            verge_engine_dispatch(engine, cstr, &errPtr)
+            glaze_engine_dispatch(engine, cstr, &errPtr)
         }
         if !ok, let errPtr {
             let msg = String(cString: errPtr)
-            verge_string_free(errPtr)
+            glaze_string_free(errPtr)
             showToast(msg, isError: true)
             isSwitching = false
         }
@@ -490,7 +490,7 @@ final class AppStore {
     func shutdown() {
         guard let engine else { return }
         self.engine = nil
-        verge_engine_destroy(engine)
+        glaze_engine_destroy(engine)
         callbackBox?.release()
         callbackBox = nil
     }
@@ -498,14 +498,14 @@ final class AppStore {
     static func runSelfTestCLI() -> Int32 {
         var outPtr: UnsafeMutablePointer<CChar>? = nil
         var errPtr: UnsafeMutablePointer<CChar>? = nil
-        let code = verge_run_self_test(nil, &outPtr, &errPtr)
+        let code = glaze_run_self_test(nil, &outPtr, &errPtr)
         if let outPtr {
             print(String(cString: outPtr), terminator: "")
-            verge_string_free(outPtr)
+            glaze_string_free(outPtr)
         }
         if let errPtr {
-            fputs("Verge Glass self-test failed: \(String(cString: errPtr))\n", stderr)
-            verge_string_free(errPtr)
+            fputs("Glaze self-test failed: \(String(cString: errPtr))\n", stderr)
+            glaze_string_free(errPtr)
         }
         return code
     }

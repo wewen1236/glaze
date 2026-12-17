@@ -11,19 +11,19 @@ Proxy lifecycle lets a user start and stop the bundled Mihomo core cleanly, auto
 
 ## How to get to it (user POV)
 
-- Click `启动代理` / `停止代理` (`proxy-toggle-button`) on the `概览` page in `Verge Glass.app`.
+- Click `启动代理` / `停止代理` (`proxy-toggle-button`) on the `概览` page in `Glaze.app`.
 - Switch `规则` / `全局` / `直连` (`mode-rule` / `mode-global` / `mode-direct`) in the floating Liquid Glass toolbar capsule.
-- Run `"dist/Verge Glass.app/Contents/MacOS/VergeGlass" --self-test` in a terminal to exercise the full packaged core end-to-end.
+- Run `"dist/Glaze.app/Contents/MacOS/Glaze" --self-test` in a terminal to exercise the full packaged core end-to-end.
 
-## Driving it with control-verge
+## Driving it with control-glaze
 
 Preconditions:
 
-- `dist/Verge Glass.app` is built and code-signed.
-- `control-verge doctor --run-id "$RUN_ID"` passes.
+- `dist/Glaze.app` is built and code-signed.
+- `control-glaze doctor --run-id "$RUN_ID"` passes.
 
-- **Run packaged self-test.** Execute the bundled binary self-test path through the Swift → Rust C-ABI bridge. Run `.cursor/skills/verify-verge-glass/scripts/control-verge self-test --artifact ".verify-artifacts/$RUN_ID/proxy-lifecycle/self-test.txt"`. Exit code is `0`; output confirms busy-port fallback (`端口占用自动切换 … OK`), non-empty rules query (`规则查询：OK`), `http: OK`, `socks5h: OK`, and nonzero counted download bytes.
-- **Verify proof persistence.** After running `control-verge cleanup --run-id "$RUN_ID"`, confirm `.verify-artifacts/$RUN_ID/proxy-lifecycle/self-test.txt` still exists and contains `exit_code: 0`.
+- **Run packaged self-test.** Execute the bundled binary self-test path through the Swift → Rust C-ABI bridge. Run `.cursor/skills/verify-glaze/scripts/control-glaze self-test --artifact ".verify-artifacts/$RUN_ID/proxy-lifecycle/self-test.txt"`. Exit code is `0`; output confirms busy-port fallback (`端口占用自动切换 … OK`), non-empty rules query (`规则查询：OK`), `http: OK`, `socks5h: OK`, and nonzero counted download bytes.
+- **Verify proof persistence.** After running `control-glaze cleanup --run-id "$RUN_ID"`, confirm `.verify-artifacts/$RUN_ID/proxy-lifecycle/self-test.txt` still exists and contains `exit_code: 0`.
 
 ## Gotchas
 

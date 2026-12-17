@@ -15,9 +15,9 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
-pub type VergeStateCallback = Option<extern "C" fn(*mut c_void, *const c_char)>;
+pub type GlazeStateCallback = Option<extern "C" fn(*mut c_void, *const c_char)>;
 
-pub struct VergeEngine {
+pub struct GlazeEngine {
     handle: worker::EngineHandle,
 }
 
@@ -55,7 +55,7 @@ pub fn create_engine_internal(
     binary: PathBuf,
     sys_proxy: Arc<dyn system_proxy::SystemProxyBackend>,
     on_emit: Box<dyn Fn(&str) + Send>,
-) -> Result<VergeEngine> {
+) -> Result<GlazeEngine> {
     config::private_dir(&root)?;
     let lock = OpenOptions::new()
         .read(true)
@@ -65,21 +65,21 @@ pub fn create_engine_internal(
         .mode(0o600)
         .open(root.join("app.lock"))?;
     fs2::FileExt::try_lock_exclusive(&lock)
-        .context("另一个 Verge Glass 实例正在运行（app.lock 冲突）")?;
+        .context("另一个 Glaze 实例正在运行（app.lock 冲突）")?;
     let settings = config::Settings::load(&root)?;
     let handle = worker::launch(root, binary, settings, lock, sys_proxy, on_emit);
-    Ok(VergeEngine { handle })
+    Ok(GlazeEngine { handle })
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn verge_engine_create(
+pub unsafe extern "C" fn glaze_engine_create(
     data_dir: *const c_char,
     mihomo_path: *const c_char,
-    on_state: VergeStateCallback,
+    on_state: GlazeStateCallback,
     callback_ctx: *mut c_void,
     err_out: *mut *mut c_char,
-) -> *mut VergeEngine {
-    let result = catch_unwind(AssertUnwindSafe(|| -> Result<VergeEngine> {
+) -> *mut GlazeEngine {
+    let result = catch_unwind(AssertUnwindSafe(|| -> Result<GlazeEngine> {
         let root = match opt_cstr(data_dir)? {
             Some(dir) => PathBuf::from(dir),
             None => config::data_dir()?,
@@ -112,15 +112,15 @@ pub unsafe extern "C" fn verge_engine_create(
             std::ptr::null_mut()
         }
         Err(_) => {
-            write_err(err_out, "verge_engine_create 发生内部 panic");
+            write_err(err_out, "glaze_engine_create 发生内部 panic");
             std::ptr::null_mut()
         }
     }
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn verge_engine_dispatch(
-    engine: *mut VergeEngine,
+pub unsafe extern "C" fn glaze_engine_dispatch(
+    engine: *mut GlazeEngine,
     action_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> bool {
@@ -146,15 +146,15 @@ pub unsafe extern "C" fn verge_engine_dispatch(
             false
         }
         Err(_) => {
-            write_err(err_out, "verge_engine_dispatch 发生内部 panic");
+            write_err(err_out, "glaze_engine_dispatch 发生内部 panic");
             false
         }
     }
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn verge_engine_snapshot(
-    engine: *mut VergeEngine,
+pub unsafe extern "C" fn glaze_engine_snapshot(
+    engine: *mut GlazeEngine,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     let result = catch_unwind(AssertUnwindSafe(|| -> Result<CString> {
@@ -180,14 +180,14 @@ pub unsafe extern "C" fn verge_engine_snapshot(
             std::ptr::null_mut()
         }
         Err(_) => {
-            write_err(err_out, "verge_engine_snapshot 发生内部 panic");
+            write_err(err_out, "glaze_engine_snapshot 发生内部 panic");
             std::ptr::null_mut()
         }
     }
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn verge_engine_destroy(engine: *mut VergeEngine) {
+pub unsafe extern "C" fn glaze_engine_destroy(engine: *mut GlazeEngine) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
         if engine.is_null() {
             return;
@@ -201,7 +201,7 @@ pub unsafe extern "C" fn verge_engine_destroy(engine: *mut VergeEngine) {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn verge_string_free(ptr: *mut c_char) {
+pub unsafe extern "C" fn glaze_string_free(ptr: *mut c_char) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
         if !ptr.is_null() {
             let _ = CString::from_raw(ptr);
@@ -297,7 +297,7 @@ pub fn run_self_test(binary: &Path) -> Result<String> {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn verge_run_self_test(
+pub unsafe extern "C" fn glaze_run_self_test(
     mihomo_path: *const c_char,
     out_log: *mut *mut c_char,
     err_out: *mut *mut c_char,
@@ -324,7 +324,7 @@ pub unsafe extern "C" fn verge_run_self_test(
             1
         }
         Err(_) => {
-            write_err(err_out, "verge_run_self_test 发生内部 panic");
+            write_err(err_out, "glaze_run_self_test 发生内部 panic");
             2
         }
     }
@@ -400,7 +400,7 @@ mod tests {
         assert!(msg.contains("app.lock"), "unexpected error: {msg}");
 
         unsafe {
-            verge_engine_destroy(Box::into_raw(Box::new(eng1)));
+            glaze_engine_destroy(Box::into_raw(Box::new(eng1)));
         }
         Ok(())
     }
@@ -409,16 +409,16 @@ mod tests {
     fn ffi_handles_null_and_bad_json_safely() {
         unsafe {
             let mut err: *mut c_char = std::ptr::null_mut();
-            let ok = verge_engine_dispatch(std::ptr::null_mut(), std::ptr::null(), &mut err);
+            let ok = glaze_engine_dispatch(std::ptr::null_mut(), std::ptr::null(), &mut err);
             assert!(!ok);
             assert!(!err.is_null());
-            verge_string_free(err);
+            glaze_string_free(err);
 
             let mut err2: *mut c_char = std::ptr::null_mut();
-            let snap = verge_engine_snapshot(std::ptr::null_mut(), &mut err2);
+            let snap = glaze_engine_snapshot(std::ptr::null_mut(), &mut err2);
             assert!(snap.is_null());
             assert!(!err2.is_null());
-            verge_string_free(err2);
+            glaze_string_free(err2);
         }
     }
 
@@ -483,7 +483,7 @@ mod tests {
         unsafe {
             let act = CString::new(r#"{"type":"start"}"#)?;
             let mut err: *mut c_char = std::ptr::null_mut();
-            assert!(verge_engine_dispatch(raw, act.as_ptr(), &mut err));
+            assert!(glaze_engine_dispatch(raw, act.as_ptr(), &mut err));
         }
 
         // Wait until running_version is populated
@@ -534,8 +534,8 @@ mod tests {
         unsafe {
             let act = CString::new(r#"{"type":"stop"}"#)?;
             let mut err: *mut c_char = std::ptr::null_mut();
-            assert!(verge_engine_dispatch(raw, act.as_ptr(), &mut err));
-            verge_engine_destroy(raw);
+            assert!(glaze_engine_dispatch(raw, act.as_ptr(), &mut err));
+            glaze_engine_destroy(raw);
         }
         drop(occupied);
         Ok(())
@@ -572,7 +572,7 @@ mod tests {
         let send_json = |v: serde_json::Value| unsafe {
             let act = CString::new(v.to_string()).unwrap();
             let mut err: *mut c_char = std::ptr::null_mut();
-            assert!(verge_engine_dispatch(raw, act.as_ptr(), &mut err));
+            assert!(glaze_engine_dispatch(raw, act.as_ptr(), &mut err));
         };
 
         // 1. Rename profile
@@ -636,7 +636,7 @@ mod tests {
         assert!(rt_yaml.contains("log-level: info"));
 
         unsafe {
-            verge_engine_destroy(raw);
+            glaze_engine_destroy(raw);
         }
         Ok(())
     }
@@ -671,7 +671,7 @@ mod tests {
         unsafe {
             let act = CString::new(r#"{"type":"set_window_visible","visible":false}"#)?;
             let mut err: *mut c_char = std::ptr::null_mut();
-            assert!(verge_engine_dispatch(raw, act.as_ptr(), &mut err));
+            assert!(glaze_engine_dispatch(raw, act.as_ptr(), &mut err));
         }
         std::thread::sleep(Duration::from_millis(80));
         let after = LIVE_BYTES.load(Ordering::Relaxed);
@@ -689,7 +689,7 @@ mod tests {
         );
 
         unsafe {
-            verge_engine_destroy(raw);
+            glaze_engine_destroy(raw);
         }
         Ok(())
     }
@@ -730,7 +730,7 @@ mod tests {
         let send_json = |v: serde_json::Value| unsafe {
             let act = CString::new(v.to_string()).unwrap();
             let mut err: *mut c_char = std::ptr::null_mut();
-            assert!(verge_engine_dispatch(raw, act.as_ptr(), &mut err));
+            assert!(glaze_engine_dispatch(raw, act.as_ptr(), &mut err));
         };
 
         send_json(serde_json::json!({"type": "start"}));
@@ -772,7 +772,7 @@ mod tests {
         assert!(stub_ref.active.lock().unwrap().is_none());
 
         unsafe {
-            verge_engine_destroy(raw);
+            glaze_engine_destroy(raw);
         }
         Ok(())
     }
@@ -802,7 +802,7 @@ mod tests {
         let send_json = |v: serde_json::Value| unsafe {
             let act = CString::new(v.to_string()).unwrap();
             let mut err: *mut c_char = std::ptr::null_mut();
-            assert!(verge_engine_dispatch(raw, act.as_ptr(), &mut err));
+            assert!(glaze_engine_dispatch(raw, act.as_ptr(), &mut err));
         };
 
         // 1. Copy local image into private backgrounds/ dir
@@ -879,7 +879,7 @@ mod tests {
         }
 
         unsafe {
-            verge_engine_destroy(raw);
+            glaze_engine_destroy(raw);
         }
         Ok(())
     }

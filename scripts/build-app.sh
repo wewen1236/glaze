@@ -28,13 +28,13 @@ if [[ "${CARGO_OFFLINE:-0}" == "1" ]]; then
 fi
 
 # Portable Mihomo binary discovery:
-# 1. Explicit MIHOMO_BIN / VERGE_GLASS_MIHOMO env var
+# 1. Explicit MIHOMO_BIN / GLAZE_MIHOMO env var
 # 2. Repo-local or parent .local/mihomo
 # 3. mihomo on PATH
 resolve_mihomo() {
   for cand in \
     "${MIHOMO_BIN:-}" \
-    "${VERGE_GLASS_MIHOMO:-}" \
+    "${GLAZE_MIHOMO:-}" \
     "$PWD/.local/mihomo" \
     "$PWD/../.local/mihomo" \
     "$(command -v mihomo 2>/dev/null || true)"; do
@@ -53,10 +53,10 @@ if [[ -z "$MIHOMO_SRC" ]]; then
 fi
 
 export MACOSX_DEPLOYMENT_TARGET=26.0
-echo "==> Building Rust C-ABI staticlib (libverge_core.a)..."
+echo "==> Building Rust C-ABI staticlib (libglaze_core.a)..."
 (cd rust-core && cargo build --release "${CARGO_EXTRA[@]}")
 
-app='dist/Verge Glass.app'
+app='dist/Glaze.app'
 install -d "$app/Contents/MacOS" "$app/Contents/Resources"
 
 echo "==> Compiling native macOS 26 SwiftUI shell..."
@@ -64,9 +64,9 @@ swiftc \
   -target arm64-apple-macosx26.0 \
   -O \
   -parse-as-library \
-  -import-objc-header rust-core/include/verge_core.h \
+  -import-objc-header rust-core/include/glaze_core.h \
   swift-app/Sources/*.swift \
-  rust-core/target/release/libverge_core.a \
+  rust-core/target/release/libglaze_core.a \
   -framework SwiftUI \
   -framework AppKit \
   -framework ServiceManagement \
@@ -77,7 +77,7 @@ swiftc \
   -framework CoreFoundation \
   -liconv \
   -lresolv \
-  -o "$app/Contents/MacOS/VergeGlass"
+  -o "$app/Contents/MacOS/Glaze"
 
 install -m 0755 "$MIHOMO_SRC" "$app/Contents/MacOS/mihomo"
 
@@ -91,17 +91,17 @@ for lic in \
   fi
 done
 
-# Generate VergeGlass.icns directly from repo-bundled assets/app-icon.png
+# Generate Glaze.icns directly from repo-bundled Apple HIG squircle assets/app-icon.png
 if [[ -f "assets/app-icon.png" ]] && command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
   icon_tmp="$(mktemp -d)"
-  iconset="$icon_tmp/VergeGlass.iconset"
+  iconset="$icon_tmp/Glaze.iconset"
   mkdir -p "$iconset"
   for sz in 16 32 128 256 512; do
     sips -z "$sz" "$sz" assets/app-icon.png --out "$iconset/icon_${sz}x${sz}.png" >/dev/null
     sz2=$((sz * 2))
     sips -z "$sz2" "$sz2" assets/app-icon.png --out "$iconset/icon_${sz}x${sz}@2x.png" >/dev/null
   done
-  iconutil -c icns "$iconset" -o "$app/Contents/Resources/VergeGlass.icns"
+  iconutil -c icns "$iconset" -o "$app/Contents/Resources/Glaze.icns"
   rm -rf "$icon_tmp"
 fi
 
@@ -110,11 +110,11 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleExecutable</key><string>VergeGlass</string>
-    <key>CFBundleIdentifier</key><string>local.verge-glass.client</string>
-    <key>CFBundleName</key><string>Verge Glass</string>
-    <key>CFBundleDisplayName</key><string>Verge Glass</string>
-    <key>CFBundleIconFile</key><string>VergeGlass.icns</string>
+    <key>CFBundleExecutable</key><string>Glaze</string>
+    <key>CFBundleIdentifier</key><string>local.glaze.client</string>
+    <key>CFBundleName</key><string>Glaze</string>
+    <key>CFBundleDisplayName</key><string>Glaze</string>
+    <key>CFBundleIconFile</key><string>Glaze.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>0.1.0</string>
     <key>CFBundleVersion</key><string>1</string>

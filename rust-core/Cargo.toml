@@ -1,10 +1,10 @@
 [package]
-name = "verge_core"
+name = "glaze_core"
 version = "0.1.0"
 edition = "2021"
 
 [lib]
-name = "verge_core"
+name = "glaze_core"
 crate-type = ["staticlib", "rlib"]
 
 [dependencies]

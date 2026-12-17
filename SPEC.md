@@ -1,4 +1,4 @@
-# Verge Glass — Specification
+# Glaze — Specification
 
 ## Problem Statement
 
@@ -11,7 +11,7 @@ The current desktop proxy client built on an immediate-mode cross-platform GUI (
 
 ## Solution
 
-Build **Verge Glass** in an isolated workspace directory (removing the discarded `liquid-clash` prototype) using a **Core–Shell Architecture**:
+Build **Glaze** in an isolated workspace directory (removing the discarded `liquid-clash` prototype) using a **Core–Shell Architecture**:
 
 - Compile the Rust backend into a panic-safe **C-ABI `staticlib`** that owns configuration persistence, Mihomo data-plane lifecycle, system proxy mutation with crash-safe rollback, and advisory single-instance process locking (`app.lock`).
 - Build a thin, native **macOS 26 SwiftUI retained-mode shell** as the control plane, communicating with the Rust core via a **unidirectional Model–Update–View (MVU) state-action loop** with revision-sliced state snapshots.
@@ -21,9 +21,9 @@ Build **Verge Glass** in an isolated workspace directory (removing the discarded
 ## User Stories
 
 ### Workspace Isolation, Data Directory & Process Safety
-1. As an open-source contributor, I want Verge Glass to live in its own clean, self-contained repository with portable build scripts and zero private/personal references, so that anyone can clone and build it cleanly on macOS 26.
-2. As a macOS user, I want Verge Glass to store all profiles, settings, custom backgrounds, and logs in its own dedicated `~/Library/Application Support/Verge Glass` directory (overridable via `VERGE_GLASS_DATA_DIR`), so that configuration stays clean and isolated.
-3. As a macOS user, I want Verge Glass to enforce an advisory exclusive process lock (`app.lock`), so that accidentally launching two instances simultaneously is blocked with a clear notice rather than corrupting settings or fighting over macOS system proxy settings.
+1. As an open-source contributor, I want Glaze to live in its own clean, self-contained repository with portable build scripts and zero private/personal references, so that anyone can clone and build it cleanly on macOS 26.
+2. As a macOS user, I want Glaze to store all profiles, settings, custom backgrounds, and logs in its own dedicated `~/Library/Application Support/Glaze` directory (overridable via `GLAZE_DATA_DIR`), so that configuration stays clean and isolated.
+3. As a macOS user, I want Glaze to enforce an advisory exclusive process lock (`app.lock`), so that accidentally launching two instances simultaneously is blocked with a clear notice rather than corrupting settings or fighting over macOS system proxy settings.
 4. As a user, I want the application to persist a system-proxy rollback snapshot before modifying macOS network settings and restore it automatically on startup after an unexpected crash, so that a crash never leaves my Mac unable to connect to the internet.
 5. As a user, I want quitting the application (`⌘Q` or Menu Bar Quit) to gracefully restore macOS system proxy settings and terminate the Mihomo core, so that no orphaned proxy process or stale proxy configuration remains behind.
 6. As a user, I want any unexpected Rust error across the native bridge to be safely contained and surfaced as a UI error message, so that backend faults never abort or crash the SwiftUI application.
@@ -37,7 +37,7 @@ Build **Verge Glass** in an isolated workspace directory (removing the discarded
 12. As a user switching pages or editing forms while traffic is active, I want high-frequency telemetry ticks to update only telemetry views without invalidating unrelated pages or text fields, so that typing and scrolling stay rock-solid.
 
 ### Menu Bar Residency & Window Lifecycle
-13. As a daily proxy user, I want Verge Glass to stay resident in the macOS menu bar with a clear status indicator icon, so that I can see proxy health at a glance even when the main window is closed.
+13. As a daily proxy user, I want Glaze to stay resident in the macOS menu bar with a clear status indicator icon, so that I can see proxy health at a glance even when the main window is closed.
 14. As a user, I want closing the main window to hide the window without stopping the Mihomo proxy, so that my network routing stays active cleanly in the background.
 15. As a user, I want to click the menu bar icon to open a compact Liquid Glass control popover showing proxy start/stop toggle, routing mode selector (Rule / Global / Direct), live upload/download speeds, system proxy toggle, quick node switching for the primary selector group, and buttons to open the main window or quit completely, so that routine tasks require no full window switch.
 16. As a user, I want an optional setting to display real-time transfer speed next to the menu bar icon (off by default), so that I can opt into live top-bar telemetry without forcing layout churn on users who prefer a minimal icon.
