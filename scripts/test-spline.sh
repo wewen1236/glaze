@@ -30,29 +30,28 @@ enum TrafficAndRateInvariantTest {
             prevX = pt.x
         }
 
-        // 2. SmoothRateFilter invariants: 95% rise < 0.35s, crisp zero-snap < 0.70s, 0 boundary unit flips
+        // 2. SmoothRateFilter invariants: calm 1 Hz commit cadence (at most ~1 commit/s), crisp zero, 0 unit flips
         let filter = SmoothRateFilter()
-        let burst = 57.7 * 1024.0
-        var rise95 = -1.0
-        var zeroSnap = -1.0
-        for frame in 1...120 {
-            let t = Double(frame) / 60.0
-            let target = t <= 1.0 ? burst : 0.0
-            let v = filter.step(target: target, dt: 1.0 / 60.0)
-            precondition(v >= 0 && v <= burst + 1e-3, "rate filter out of bounds: \(v)")
-            if rise95 < 0 && v >= burst * 0.95 { rise95 = t }
-            if t > 1.0 && zeroSnap < 0 && v == 0.0 { zeroSnap = t - 1.0 }
+        let baseDate = Date(timeIntervalSince1970: 1000.0)
+        var commits = 0
+        for tick in 0..<20 { // 5 seconds at 4 Hz
+            let t = baseDate.addingTimeInterval(Double(tick) * 0.25)
+            let sample = tick < 12 ? 57700.0 : 0.0
+            if filter.ingest(sample: sample, now: t) {
+                commits += 1
+            }
         }
-        precondition(rise95 > 0 && rise95 < 0.35, "rise too slow: \(rise95)s")
-        precondition(zeroSnap > 0 && zeroSnap < 0.70, "zero snap too slow: \(zeroSnap)s")
+        precondition(commits >= 4 && commits <= 6, "expected calm ~1Hz commits over 5s, got \(commits)")
+        precondition(filter.displayed == 0.0, "expected crisp zero after idle, got \(filter.displayed)")
 
         let hyst = SmoothRateFilter()
         var flips = 0
         var prevUnit = 0
-        for tick in 0..<20 {
-            let target = (tick % 2 == 0) ? 980.0 : 1050.0
-            for _ in 0..<15 { _ = hyst.step(target: target, dt: 1.0 / 60.0) }
-            if tick > 0 && hyst.unitIndex != prevUnit { flips += 1 }
+        for sec in 0..<20 {
+            let t = baseDate.addingTimeInterval(Double(sec))
+            let target = (sec % 2 == 0) ? 980.0 : 1050.0
+            _ = hyst.ingest(sample: target, now: t)
+            if sec > 0 && hyst.unitIndex != prevUnit { flips += 1 }
             prevUnit = hyst.unitIndex
         }
         precondition(flips == 0, "unit hysteresis failed: \(flips) flips")
@@ -68,8 +67,8 @@ enum TrafficAndRateInvariantTest {
         let perFrameMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0 / 60.0
         precondition(perFrameMs < 0.5, "chart compute too slow: \(perFrameMs)ms/frame")
 
-        print(String(format: "CHART_AND_RATE_INVARIANTS=OK pts=%d rise95=%.3fs zeroSnap=%.3fs unitFlips=%d perFrame=%.4fms",
-                     pts.count, rise95, zeroSnap, flips, perFrameMs))
+        print(String(format: "CHART_AND_RATE_INVARIANTS=OK pts=%d commits5s=%d unitFlips=%d perFrame=%.4fms",
+                     pts.count, commits, flips, perFrameMs))
     }
 }
 SWIFT
