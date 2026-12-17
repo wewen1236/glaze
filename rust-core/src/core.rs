@@ -67,6 +67,15 @@ pub struct Metadata {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct TrafficTick {
+    pub connections: Vec<Connection>,
+    pub upload: u64,
+    pub download: u64,
+    pub up_rate: u64,
+    pub down_rate: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Snapshot {
     pub proxies: BTreeMap<String, Proxy>,
     pub connections: Vec<Connection>,
@@ -116,6 +125,8 @@ pub struct Core {
     tunnel: Option<ChildGuard>,
     _runtime: tempfile::NamedTempFile,
     previous: Option<(Instant, u64, u64)>,
+    ema_up: f64,
+    ema_down: f64,
     pub version: String,
     pub port: u16,
 }
@@ -239,6 +250,8 @@ impl Core {
             tunnel,
             _runtime: runtime,
             previous: None,
+            ema_up: 0.0,
+            ema_down: 0.0,
             version,
             port,
         })
@@ -320,32 +333,62 @@ impl Core {
         Ok(())
     }
 
-    pub fn poll(&mut self) -> Result<Snapshot> {
+    /// Lightweight high-frequency telemetry tick (250ms) reading only `/connections`
+    /// byte totals with mild EMA smoothing so sub-second bursts stay crisp without jitter.
+    pub fn poll_traffic(&mut self) -> Result<TrafficTick> {
+        let traffic: ConnectionList = self.api.get(&["connections"])?;
+        let now = Instant::now();
+        let (raw_up, raw_down) = match self.previous {
+            Some((then, up, down)) => {
+                let elapsed = now.duration_since(then).as_secs_f64().max(0.05);
+                (
+                    traffic.upload_total.saturating_sub(up) as f64 / elapsed,
+                    traffic.download_total.saturating_sub(down) as f64 / elapsed,
+                )
+            }
+            None => (0.0, 0.0),
+        };
+        self.previous = Some((now, traffic.upload_total, traffic.download_total));
+        // Gentle EMA smoothing (alpha=0.55) keeps fast response while removing 250ms quantization锯齿.
+        let alpha = 0.55;
+        self.ema_up = if raw_up == 0.0 && self.ema_up < 8.0 {
+            0.0
+        } else {
+            self.ema_up * (1.0 - alpha) + raw_up * alpha
+        };
+        self.ema_down = if raw_down == 0.0 && self.ema_down < 8.0 {
+            0.0
+        } else {
+            self.ema_down * (1.0 - alpha) + raw_down * alpha
+        };
+        Ok(TrafficTick {
+            connections: traffic.connections.unwrap_or_default(),
+            upload: traffic.upload_total,
+            download: traffic.download_total,
+            up_rate: self.ema_up.round() as u64,
+            down_rate: self.ema_down.round() as u64,
+        })
+    }
+
+    pub fn poll_proxies(&self) -> Result<BTreeMap<String, Proxy>> {
         #[derive(Deserialize)]
         struct Proxies {
             proxies: BTreeMap<String, Proxy>,
         }
         let proxies: Proxies = self.api.get(&["proxies"])?;
-        let traffic: ConnectionList = self.api.get(&["connections"])?;
-        let now = Instant::now();
-        let (up_rate, down_rate) = match self.previous {
-            Some((then, up, down)) => {
-                let elapsed = now.duration_since(then).as_secs_f64().max(0.1);
-                (
-                    (traffic.upload_total.saturating_sub(up) as f64 / elapsed) as u64,
-                    (traffic.download_total.saturating_sub(down) as f64 / elapsed) as u64,
-                )
-            }
-            None => (0, 0),
-        };
-        self.previous = Some((now, traffic.upload_total, traffic.download_total));
+        Ok(proxies.proxies)
+    }
+
+    pub fn poll(&mut self) -> Result<Snapshot> {
+        let proxies = self.poll_proxies()?;
+        let tick = self.poll_traffic()?;
         Ok(Snapshot {
-            proxies: proxies.proxies,
-            connections: traffic.connections.unwrap_or_default(),
-            upload: traffic.upload_total,
-            download: traffic.download_total,
-            up_rate,
-            down_rate,
+            proxies,
+            connections: tick.connections,
+            upload: tick.upload,
+            download: tick.download,
+            up_rate: tick.up_rate,
+            down_rate: tick.down_rate,
         })
     }
 }

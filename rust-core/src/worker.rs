@@ -77,6 +77,14 @@ pub enum Action {
         accent: Option<String>,
         show_menubar_speed: Option<bool>,
         dock_policy: Option<String>,
+        background_mode: Option<String>,
+        background_preset: Option<String>,
+        background_blur: Option<f32>,
+        background_scrim: Option<f32>,
+        card_opacity: Option<f32>,
+    },
+    SetBackgroundImage {
+        path: Option<PathBuf>,
     },
     Select {
         group: String,
@@ -223,8 +231,8 @@ pub fn launch(
             worker.emit();
         }
 
-        let mut next_poll = Instant::now() + Duration::from_secs(1);
-        let mut drift_tick: u32 = 0;
+        let mut next_poll = Instant::now() + Duration::from_millis(250);
+        let mut tick_count: u32 = 0;
 
         loop {
             let timeout = next_poll.saturating_duration_since(Instant::now());
@@ -255,21 +263,23 @@ pub fn launch(
             }
 
             if Instant::now() >= next_poll {
-                drift_tick = drift_tick.wrapping_add(1);
+                tick_count = tick_count.wrapping_add(1);
                 let mut changed = false;
-                if let Err(error) = worker.poll(drift_tick % 5 == 0) {
+                let poll_proxies = tick_count % 6 == 0;
+                let check_drift = tick_count % 20 == 0;
+                if let Err(error) = worker.poll(poll_proxies, check_drift) {
                     worker.set_error(error);
                     changed = true;
                 } else if worker.core.is_some() {
                     changed = true;
                 }
-                if worker.refresh_logs() {
+                if poll_proxies && worker.refresh_logs() {
                     changed = true;
                 }
                 if changed {
                     worker.emit();
                 }
-                next_poll = Instant::now() + Duration::from_secs(1);
+                next_poll = Instant::now() + Duration::from_millis(250);
             }
         }
     });
@@ -337,29 +347,39 @@ impl Worker {
         self.core.as_ref().context("请先启动代理")
     }
 
-    fn apply_snapshot(&mut self, live: Snapshot) {
+    fn apply_traffic_tick(&mut self, tick: core::TrafficTick) {
         let epoch_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0);
         let next_telemetry = TelemetrySlice {
-            upload: live.upload,
-            download: live.download,
-            up_rate: live.up_rate,
-            down_rate: live.down_rate,
-            connection_count: live.connections.len(),
+            upload: tick.upload,
+            download: tick.download,
+            up_rate: tick.up_rate,
+            down_rate: tick.down_rate,
+            connection_count: tick.connections.len(),
             sampled_epoch_ms: epoch_ms,
         };
         self.state.telemetry = next_telemetry;
         self.state.revisions.telemetry += 1;
 
+        if self.state.connections != tick.connections {
+            self.state.connections = tick.connections;
+            self.state.revisions.connections += 1;
+        }
+    }
+
+    fn apply_snapshot(&mut self, live: Snapshot) {
+        self.apply_traffic_tick(core::TrafficTick {
+            connections: live.connections,
+            upload: live.upload,
+            download: live.download,
+            up_rate: live.up_rate,
+            down_rate: live.down_rate,
+        });
         if self.state.proxies != live.proxies {
             self.state.proxies = live.proxies;
             self.state.revisions.proxies += 1;
-        }
-        if self.state.connections != live.connections {
-            self.state.connections = live.connections;
-            self.state.revisions.connections += 1;
         }
     }
 
@@ -390,7 +410,7 @@ impl Worker {
         Ok(())
     }
 
-    fn poll(&mut self, check_drift: bool) -> Result<()> {
+    fn poll(&mut self, poll_proxies: bool, check_drift: bool) -> Result<()> {
         if let Some(core) = &mut self.core {
             if core.exited()? {
                 self.core.take();
@@ -405,9 +425,14 @@ impl Worker {
                 self.state.revisions.telemetry += 1;
                 bail!("Mihomo 已退出，请查看日志页");
             }
-            let live = core.poll()?;
             let port = core.port;
-            self.apply_snapshot(live);
+            if poll_proxies {
+                let live = core.poll()?;
+                self.apply_snapshot(live);
+            } else {
+                let tick = core.poll_traffic()?;
+                self.apply_traffic_tick(tick);
+            }
 
             if check_drift && self.state.status.system_proxy {
                 match self
@@ -657,6 +682,11 @@ impl Worker {
                 accent,
                 show_menubar_speed,
                 dock_policy,
+                background_mode,
+                background_preset,
+                background_blur,
+                background_scrim,
+                card_opacity,
             } => {
                 self.change_settings(|s| {
                     if let Some(v) = log_level {
@@ -692,7 +722,86 @@ impl Worker {
                             s.dock_policy = v;
                         }
                     }
+                    if let Some(v) = background_mode {
+                        if matches!(v.as_str(), "none" | "preset" | "image") {
+                            s.background_mode = v;
+                        }
+                    }
+                    if let Some(v) = background_preset {
+                        if matches!(
+                            v.as_str(),
+                            "mist_blue"
+                                | "morning_mint"
+                                | "lavender_silk"
+                                | "warm_sand"
+                                | "deep_twilight"
+                        ) {
+                            s.background_preset = v;
+                        }
+                    }
+                    if let Some(v) = background_blur {
+                        if v.is_finite() {
+                            s.background_blur = v.clamp(0.0, 40.0);
+                        }
+                    }
+                    if let Some(v) = background_scrim {
+                        if v.is_finite() {
+                            s.background_scrim = v.clamp(0.15, 0.75);
+                        }
+                    }
+                    if let Some(v) = card_opacity {
+                        if v.is_finite() {
+                            s.card_opacity = v.clamp(0.68, 0.98);
+                        }
+                    }
                 })?;
+            }
+            Action::SetBackgroundImage { path } => {
+                let bg_dir = self.root.join("backgrounds");
+                match path {
+                    Some(src) => {
+                        let meta = std::fs::metadata(&src).context("无法读取所选图片文件")?;
+                        if meta.len() > 32 * 1024 * 1024 {
+                            bail!("背景图片不能超过 32 MiB");
+                        }
+                        let ext = src
+                            .extension()
+                            .and_then(|e| e.to_str())
+                            .map(str::to_lowercase)
+                            .filter(|e| matches!(e.as_str(), "png" | "jpg" | "jpeg" | "heic" | "webp"))
+                            .context("仅支持 PNG / JPG / HEIC / WebP 背景图片")?;
+                        config::private_dir(&bg_dir)?;
+                        // Clean previous cached custom backgrounds
+                        if let Ok(entries) = std::fs::read_dir(&bg_dir) {
+                            for entry in entries.flatten() {
+                                let _ = std::fs::remove_file(entry.path());
+                            }
+                        }
+                        let dest = bg_dir.join(format!("custom.{ext}"));
+                        let bytes = std::fs::read(&src).context("读取背景图片失败")?;
+                        config::atomic_write(&dest, &bytes)?;
+                        let dest_str = dest.display().to_string();
+                        self.change_settings(|s| {
+                            s.background_image = Some(dest_str);
+                            s.background_mode = "image".into();
+                        })?;
+                        self.set_notice("背景图片已应用");
+                    }
+                    None => {
+                        if let Ok(entries) = std::fs::read_dir(&bg_dir) {
+                            for entry in entries.flatten() {
+                                let _ = std::fs::remove_file(entry.path());
+                            }
+                        }
+                        self.change_settings(|s| {
+                            s.background_image = None;
+                            if s.background_mode == "image" {
+                                s.background_mode = "preset".into();
+                            }
+                        })?;
+                        self.set_notice("已清除自定义背景图片");
+                    }
+                }
             }
             Action::Select { group, name } => {
                 self.core()?.select(&group, &name)?;

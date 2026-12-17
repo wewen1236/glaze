@@ -22,8 +22,8 @@ swiftc \
   swift-app/Sources/*.swift \
   rust-core/target/release/libverge_core.a \
   -framework SwiftUI \
-  -framework Charts \
   -framework AppKit \
+  -framework ImageIO \
   -framework UniformTypeIdentifiers \
   -framework Security \
   -framework SystemConfiguration \

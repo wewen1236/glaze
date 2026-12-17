@@ -7,6 +7,8 @@ struct MainView: View {
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
+            AppBackgroundView()
+
             if let startupError = store.startupError {
                 lockConflictView(startupError)
             } else {
@@ -18,13 +20,14 @@ struct MainView: View {
                     .navigationSplitViewColumnWidth(min: 196, ideal: 214, max: 240)
                 } detail: {
                     detailContent
-                        .background(Color(nsColor: .windowBackgroundColor))
+                        .background(Color.clear)
                         .toolbar {
                             ToolbarItem(placement: .principal) {
                                 modeGlassSwitcher
                             }
                         }
                 }
+                .scrollContentBackground(.hidden)
             }
 
             if let msg = store.toastMessage {
@@ -63,6 +66,7 @@ struct MainView: View {
             .accessibilityIdentifier("nav-\(tab.rawValue)")
         }
         .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: 4) {
                 Divider()

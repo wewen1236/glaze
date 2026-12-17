@@ -59,28 +59,38 @@ enum AccentPalette {
     }
 }
 
-/// Strict Apple macOS 26 HIG Content Layer surface: opaque semantic card
-/// with subtle hairline border and ambient depth (no glass-on-glass).
+/// Content-layer card surface that automatically pairs `.ultraThinMaterial` refraction
+/// with a WCAG-safe clamped semantic fill opacity when custom backgrounds are active.
 struct OpaqueCardModifier: ViewModifier {
+    @Environment(AppStore.self) private var store
+    @Environment(\.colorScheme) private var colorScheme
     var padding: CGFloat = 16
     var highlightBorder: Color? = nil
 
     func body(content: Content) -> some View {
+        let shape = ConcentricRectangle(corners: .concentric(minimum: 14), isUniform: true)
+        let hasBackdrop = store.settings.background_mode != "none"
+        let opacity = hasBackdrop ? max(0.68, min(0.98, store.settings.card_opacity)) : 1.0
+        let borderCol = highlightBorder?.opacity(0.50)
+            ?? (colorScheme == .dark ? Color.white.opacity(0.11) : Color.black.opacity(0.08))
+
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                Color(nsColor: .controlBackgroundColor),
-                in: ConcentricRectangle(corners: .concentric(minimum: 14), isUniform: true)
+            .background {
+                ZStack {
+                    if hasBackdrop {
+                        shape.fill(.ultraThinMaterial)
+                    }
+                    shape.fill(Color(nsColor: .controlBackgroundColor).opacity(opacity))
+                }
+            }
+            .overlay(shape.stroke(borderCol, lineWidth: 1))
+            .shadow(
+                color: Color.black.opacity(colorScheme == .dark ? 0.20 : 0.07),
+                radius: 8,
+                y: 3
             )
-            .overlay(
-                ConcentricRectangle(corners: .concentric(minimum: 14), isUniform: true)
-                    .stroke(
-                        highlightBorder?.opacity(0.45) ?? Color.primary.opacity(0.08),
-                        lineWidth: 1
-                    )
-            )
-            .shadow(color: Color.black.opacity(0.06), radius: 6, y: 2)
     }
 }
 

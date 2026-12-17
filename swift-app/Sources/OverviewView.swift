@@ -1,10 +1,8 @@
 import AppKit
-import Charts
 import SwiftUI
 
 struct OverviewView: View {
     @Environment(AppStore.self) private var store
-    @ViewState private var hoveredSample: TrafficSample? = nil
 
     private var activePort: UInt16 {
         store.status.active_port ?? store.settings.port
@@ -14,23 +12,27 @@ struct OverviewView: View {
         "127.0.0.1:\(activePort)"
     }
 
-    private var peakRate: UInt64 {
-        let maxVal = store.trafficHistory.map { max($0.upRate, $0.downRate) }.max() ?? 0
-        return max(maxVal, 1024)
-    }
-
     var body: some View {
-        ScrollView {
-            VStack(spacing: 14) {
-                if let drift = store.status.drift_alert {
-                    driftBanner(drift)
+        GeometryReader { geo in
+            ScrollView {
+                VStack(spacing: 14) {
+                    if let drift = store.status.drift_alert {
+                        driftBanner(drift)
+                    }
+                    statusBarCard
+                    kpiStrip
+                    TrafficCanvasView(
+                        samples: store.trafficHistory,
+                        isRunning: store.status.isRunning,
+                        accentColor: AccentPalette.color(for: store.settings.accent)
+                    )
+                    .opaqueCard()
+                    .frame(minHeight: 230, maxHeight: .infinity)
+                    quickControlsRow
                 }
-                statusBarCard
-                kpiStrip
-                trafficChartCard
-                quickControlsRow
+                .padding(20)
+                .frame(minHeight: geo.size.height, alignment: .top)
             }
-            .padding(20)
         }
         .navigationTitle("概览")
     }
@@ -205,113 +207,17 @@ struct OverviewView: View {
         .opaqueCard(padding: 14)
     }
 
-    private var trafficChartCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("实时流量")
-                    .font(.headline)
-                if let hovered = hoveredSample {
-                    let ago = max(0, Int(Date().timeIntervalSince(hovered.timestamp)))
-                    SemanticBadge(
-                        text: "\(ago)s 前  ↓ \(formatRate(hovered.downRate))  ↑ \(formatRate(hovered.upRate))",
-                        tint: AccentPalette.color(for: store.settings.accent)
-                    )
-                }
-                Spacer()
-                if store.status.isRunning {
-                    Text("峰值 \(formatRate(peakRate)) · 最近 60 秒")
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("最近 60 秒")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            if store.trafficHistory.isEmpty {
-                ContentUnavailableView {
-                    Label("暂无实时流量", systemImage: "waveform.path.ecg")
-                } description: {
-                    Text(store.status.isRunning ? "等待采样数据…" : "启动代理后显示实时上下行曲线")
-                }
-                .frame(height: 176)
-            } else {
-                Chart {
-                    ForEach(store.trafficHistory) { sample in
-                        AreaMark(
-                            x: .value("时间", sample.timestamp),
-                            y: .value("下载", Double(sample.downRate))
-                        )
-                        .foregroundStyle(Color.green.opacity(0.16))
-                        .interpolationMethod(.catmullRom)
-
-                        LineMark(
-                            x: .value("时间", sample.timestamp),
-                            y: .value("下载", Double(sample.downRate))
-                        )
-                        .foregroundStyle(Color.green)
-                        .lineStyle(StrokeStyle(lineWidth: 2))
-                        .interpolationMethod(.catmullRom)
-
-                        LineMark(
-                            x: .value("时间", sample.timestamp),
-                            y: .value("上传", Double(sample.upRate))
-                        )
-                        .foregroundStyle(Color.blue)
-                        .lineStyle(StrokeStyle(lineWidth: 1.8))
-                        .interpolationMethod(.catmullRom)
-                    }
-
-                    if let hovered = hoveredSample {
-                        RuleMark(x: .value("光标", hovered.timestamp))
-                            .foregroundStyle(Color.secondary.opacity(0.45))
-                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                    }
-                }
-                .chartXAxis(.hidden)
-                .chartYAxis {
-                    AxisMarks(position: .trailing) { val in
-                        AxisGridLine()
-                        if let rate = val.as(Double.self) {
-                            AxisValueLabel(formatRate(UInt64(max(0, rate))))
-                                .font(.caption2.monospacedDigit())
-                        }
-                    }
-                }
-                .chartOverlay { proxy in
-                    GeometryReader { geo in
-                        Rectangle()
-                            .fill(Color.clear)
-                            .contentShape(Rectangle())
-                            .onContinuousHover { phase in
-                                switch phase {
-                                case .active(let location):
-                                    guard let plotFrame = proxy.plotFrame else { return }
-                                    let x = location.x - geo[plotFrame].origin.x
-                                    if let date: Date = proxy.value(atX: x) {
-                                        hoveredSample = store.trafficHistory.min {
-                                            abs($0.timestamp.timeIntervalSince(date))
-                                                < abs($1.timestamp.timeIntervalSince(date))
-                                        }
-                                    }
-                                case .ended:
-                                    hoveredSample = nil
-                                }
-                            }
-                    }
-                }
-                .frame(height: 176)
-            }
-        }
-        .opaqueCard()
-    }
-
+    /// Strictly equal-height bottom quick controls using GridRow + matched vertical expansion.
     private var quickControlsRow: some View {
-        HStack(alignment: .top, spacing: 12) {
-            systemProxyCard
-            residentialCard
+        Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 12) {
+            GridRow {
+                systemProxyCard
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                residentialCard
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var systemProxyCard: some View {
@@ -354,7 +260,7 @@ struct OverviewView: View {
                     }
                 }
                 .labelsHidden()
-                .frame(maxWidth: 160)
+                .frame(maxWidth: 150)
                 .disabled(store.status.system_proxy)
                 Spacer()
                 if !store.status.isRunning {
@@ -363,7 +269,9 @@ struct OverviewView: View {
                         .foregroundStyle(.tertiary)
                 }
             }
+            .frame(minHeight: 24)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .opaqueCard(highlight: store.status.system_proxy ? .green : nil)
     }
 
@@ -397,11 +305,22 @@ struct OverviewView: View {
                     .controlSize(.small)
                 }
             }
-            Text(residentialDetail)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+            HStack(spacing: 8) {
+                Text(residentialDetail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer()
+                if configured && !store.status.residential_enabled {
+                    Button("更换") {
+                        store.jumpToResidentialConfig()
+                    }
+                    .controlSize(.small)
+                }
+            }
+            .frame(minHeight: 24)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .opaqueCard(highlight: store.status.residential_enabled ? .green : nil)
     }
 

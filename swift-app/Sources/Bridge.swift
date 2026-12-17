@@ -66,6 +66,12 @@ struct SettingsModel: Codable, Equatable {
     var accent: String = "blue"
     var show_menubar_speed: Bool = false
     var dock_policy: String = "regular"
+    var background_mode: String = "preset"
+    var background_preset: String = "mist_blue"
+    var background_image: String? = nil
+    var background_blur: Double = 14.0
+    var background_scrim: Double = 0.30
+    var card_opacity: Double = 0.84
 
     var activeProfile: ProfileModel? {
         guard let active else { return nil }
@@ -234,8 +240,8 @@ final class AppStore {
                             downRate: telemetry.down_rate
                         )
                     )
-                    if trafficHistory.count > 60 {
-                        trafficHistory.removeFirst(trafficHistory.count - 60)
+                    if trafficHistory.count > 260 {
+                        trafficHistory.removeFirst(trafficHistory.count - 260)
                     }
                 }
             }
@@ -400,7 +406,12 @@ final class AppStore {
         appearance: String? = nil,
         accent: String? = nil,
         showMenubarSpeed: Bool? = nil,
-        dockPolicy: String? = nil
+        dockPolicy: String? = nil,
+        backgroundMode: String? = nil,
+        backgroundPreset: String? = nil,
+        backgroundBlur: Double? = nil,
+        backgroundScrim: Double? = nil,
+        cardOpacity: Double? = nil
     ) {
         var payload: [String: Any] = ["type": "update_preferences"]
         if let logLevel { payload["log_level"] = logLevel }
@@ -411,7 +422,20 @@ final class AppStore {
         if let accent { payload["accent"] = accent }
         if let showMenubarSpeed { payload["show_menubar_speed"] = showMenubarSpeed }
         if let dockPolicy { payload["dock_policy"] = dockPolicy }
+        if let backgroundMode { payload["background_mode"] = backgroundMode }
+        if let backgroundPreset { payload["background_preset"] = backgroundPreset }
+        if let backgroundBlur { payload["background_blur"] = backgroundBlur }
+        if let backgroundScrim { payload["background_scrim"] = backgroundScrim }
+        if let cardOpacity { payload["card_opacity"] = cardOpacity }
         dispatch(payload)
+    }
+
+    func setBackgroundImage(_ path: String?) {
+        if let path {
+            dispatch(["type": "set_background_image", "path": path])
+        } else {
+            dispatch(["type": "set_background_image"])
+        }
     }
 
     var primarySelectorGroup: (name: String, proxy: ProxyModel)? {

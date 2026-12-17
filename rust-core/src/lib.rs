@@ -673,4 +673,101 @@ mod tests {
         }
         Ok(())
     }
+
+    #[test]
+    fn background_image_copy_clamping_and_wcag_floors() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let binary = core::executable()?;
+        let src_img = dir.path().join("source.png");
+        std::fs::write(&src_img, b"\x89PNG\r\n\x1a\nFAKEPNGDATA")?;
+
+        let (tx, rx) = mpsc::channel::<serde_json::Value>();
+        let stub = Arc::new(StubSystemProxy::new());
+        let eng = create_engine_internal(
+            dir.path().to_path_buf(),
+            binary,
+            stub,
+            Box::new(move |json| {
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(json) {
+                    let _ = tx.send(v);
+                }
+            }),
+        )?;
+        let raw = Box::into_raw(Box::new(eng));
+        let _ = rx.recv_timeout(Duration::from_secs(3))?;
+
+        let send_json = |v: serde_json::Value| unsafe {
+            let act = CString::new(v.to_string()).unwrap();
+            let mut err: *mut c_char = std::ptr::null_mut();
+            assert!(verge_engine_dispatch(raw, act.as_ptr(), &mut err));
+        };
+
+        // 1. Copy local image into private backgrounds/ dir
+        send_json(serde_json::json!({
+            "type": "set_background_image",
+            "path": src_img
+        }));
+        let snap = rx.recv_timeout(Duration::from_secs(3))?;
+        assert_eq!(snap["settings"]["background_mode"], "image");
+        let saved_path = snap["settings"]["background_image"].as_str().unwrap();
+        assert!(Path::new(saved_path).is_file());
+        // Deleting original must NOT break persisted copy
+        std::fs::remove_file(&src_img)?;
+        assert!(Path::new(saved_path).is_file());
+
+        // 2. Clamp unsafe low scrim & card_opacity to WCAG safety floors
+        send_json(serde_json::json!({
+            "type": "update_preferences",
+            "background_scrim": 0.0,
+            "card_opacity": 0.1,
+            "background_blur": 99.0
+        }));
+        let clamped = rx.recv_timeout(Duration::from_secs(3))?;
+        let scrim = clamped["settings"]["background_scrim"].as_f64().unwrap();
+        let card_op = clamped["settings"]["card_opacity"].as_f64().unwrap();
+        let blur = clamped["settings"]["background_blur"].as_f64().unwrap();
+        assert!((scrim - 0.15).abs() < 1e-4, "scrim floor violated: {scrim}");
+        assert!((card_op - 0.68).abs() < 1e-4, "card_opacity floor violated: {card_op}");
+        assert!((blur - 40.0).abs() < 1e-4, "blur ceiling violated: {blur}");
+
+        // 3. Verify WCAG contrast invariant (>= 4.5:1 primary) under clamped worst-case floors
+        let rel_lum = |rgb: [f64; 3]| -> f64 {
+            let ch = |c: f64| {
+                let s = c / 255.0;
+                if s <= 0.03928 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * ch(rgb[0]) + 0.7152 * ch(rgb[1]) + 0.0722 * ch(rgb[2])
+        };
+        let contrast = |a: [f64; 3], b: [f64; 3]| -> f64 {
+            let (la, lb) = (rel_lum(a), rel_lum(b));
+            (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+        };
+        let blend = |bg: [f64; 3], fg: [f64; 3], a: f64| -> [f64; 3] {
+            [
+                fg[0] * a + bg[0] * (1.0 - a),
+                fg[1] * a + bg[1] * (1.0 - a),
+                fg[2] * a + bg[2] * (1.0 - a),
+            ]
+        };
+
+        for wallpaper in [[255.0, 255.0, 255.0], [0.0, 0.0, 0.0], [128.0, 128.0, 128.0]] {
+            // Light mode worst-case at minimum allowed scrim (0.15) & card_opacity (0.68)
+            let l_comp = blend(blend(wallpaper, [245.0, 247.0, 252.0], scrim), [255.0, 255.0, 255.0], card_op);
+            assert!(
+                contrast([18.0, 20.0, 26.0], l_comp) >= 4.5,
+                "Light mode primary contrast fell below 4.5:1"
+            );
+            // Dark mode worst-case at minimum allowed scrim (0.15) & card_opacity (0.68)
+            let d_comp = blend(blend(wallpaper, [16.0, 18.0, 24.0], scrim), [26.0, 29.0, 36.0], card_op);
+            assert!(
+                contrast([244.0, 246.0, 252.0], d_comp) >= 4.5,
+                "Dark mode primary contrast fell below 4.5:1"
+            );
+        }
+
+        unsafe {
+            verge_engine_destroy(raw);
+        }
+        Ok(())
+    }
 }

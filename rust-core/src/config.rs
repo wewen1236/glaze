@@ -132,7 +132,27 @@ fn default_dock_policy() -> String {
     "regular".into()
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+fn default_background_mode() -> String {
+    "preset".into()
+}
+
+fn default_background_preset() -> String {
+    "mist_blue".into()
+}
+
+fn default_background_blur() -> f32 {
+    14.0
+}
+
+fn default_background_scrim() -> f32 {
+    0.30
+}
+
+fn default_card_opacity() -> f32 {
+    0.84
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct Settings {
     pub profiles: Vec<Profile>,
@@ -158,6 +178,18 @@ pub struct Settings {
     pub show_menubar_speed: bool,
     #[serde(default = "default_dock_policy")]
     pub dock_policy: String,
+    #[serde(default = "default_background_mode")]
+    pub background_mode: String,
+    #[serde(default = "default_background_preset")]
+    pub background_preset: String,
+    #[serde(default)]
+    pub background_image: Option<String>,
+    #[serde(default = "default_background_blur")]
+    pub background_blur: f32,
+    #[serde(default = "default_background_scrim")]
+    pub background_scrim: f32,
+    #[serde(default = "default_card_opacity")]
+    pub card_opacity: f32,
 }
 
 impl Default for Settings {
@@ -176,6 +208,12 @@ impl Default for Settings {
             accent: default_accent(),
             show_menubar_speed: false,
             dock_policy: default_dock_policy(),
+            background_mode: default_background_mode(),
+            background_preset: default_background_preset(),
+            background_image: None,
+            background_blur: default_background_blur(),
+            background_scrim: default_background_scrim(),
+            card_opacity: default_card_opacity(),
         }
     }
 }

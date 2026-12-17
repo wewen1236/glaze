@@ -1,8 +1,10 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.colorScheme) private var colorScheme
     @ViewState private var portDraft: String = ""
     @ViewState private var delayUrlDraft: String = ""
     @ViewState private var delayTimeoutDraft: String = ""
@@ -71,6 +73,166 @@ struct SettingsView: View {
                 ) {
                     Text("保留 Dock 图标（常规应用）").tag("regular")
                     Text("隐藏 Dock 图标（纯菜单栏模式）").tag("accessory")
+                }
+            }
+
+            Section("背景与材质（覆盖全窗与侧边栏）") {
+                Picker(
+                    "背景模式",
+                    selection: Binding(
+                        get: { store.settings.background_mode },
+                        set: { store.updatePreferences(backgroundMode: $0) }
+                    )
+                ) {
+                    Text("内置预设").tag("preset")
+                    Text("自定义图片").tag("image")
+                    Text("纯系统底色").tag("none")
+                }
+                .pickerStyle(.segmented)
+
+                if store.settings.background_mode == "preset" {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("精选弥散渐变预设")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        HStack(spacing: 10) {
+                            ForEach(BackgroundPreset.allCases) { preset in
+                                let selected = store.settings.background_preset == preset.rawValue
+                                Button {
+                                    store.updatePreferences(
+                                        backgroundMode: "preset",
+                                        backgroundPreset: preset.rawValue
+                                    )
+                                } label: {
+                                    VStack(spacing: 5) {
+                                        PresetBackdropView(
+                                            preset: preset,
+                                            isDark: colorScheme == .dark
+                                        )
+                                        .frame(width: 68, height: 42)
+                                        .clipShape(RoundedRectangle(cornerRadius: 9))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 9)
+                                                .stroke(
+                                                    selected
+                                                        ? AccentPalette.color(for: store.settings.accent)
+                                                        : Color.primary.opacity(0.14),
+                                                    lineWidth: selected ? 2.2 : 1
+                                                )
+                                        )
+                                        Text(preset.title)
+                                            .font(.caption2)
+                                            .foregroundStyle(selected ? .primary : .secondary)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                if store.settings.background_mode == "image" {
+                    LabeledContent("自定义背景图片") {
+                        HStack(spacing: 8) {
+                            if let path = store.settings.background_image {
+                                Text(URL(fileURLWithPath: path).lastPathComponent)
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                Text("尚未选择图片")
+                                    .font(.caption)
+                                    .foregroundStyle(.tertiary)
+                            }
+                            Button("选择图片…") {
+                                pickBackgroundImage()
+                            }
+                            if store.settings.background_image != nil {
+                                Button("清除", role: .destructive) {
+                                    store.setBackgroundImage(nil)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if store.settings.background_mode != "none" {
+                    LabeledContent {
+                        HStack(spacing: 10) {
+                            Slider(
+                                value: Binding(
+                                    get: { store.settings.background_blur },
+                                    set: { store.updatePreferences(backgroundBlur: $0) }
+                                ),
+                                in: 0...40,
+                                step: 1
+                            )
+                            Text("\(Int(store.settings.background_blur)) pt")
+                                .font(.caption)
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                                .frame(width: 42, alignment: .trailing)
+                        }
+                    } label: {
+                        Text("背景模糊度")
+                    }
+
+                    LabeledContent {
+                        HStack(spacing: 10) {
+                            Slider(
+                                value: Binding(
+                                    get: { store.settings.background_scrim },
+                                    set: { store.updatePreferences(backgroundScrim: $0) }
+                                ),
+                                in: 0.15...0.75,
+                                step: 0.02
+                            )
+                            Text("\(Int(store.settings.background_scrim * 100))%")
+                                .font(.caption)
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                                .frame(width: 42, alignment: .trailing)
+                        }
+                    } label: {
+                        Text("护眼遮罩强度")
+                    }
+
+                    LabeledContent {
+                        HStack(spacing: 10) {
+                            Slider(
+                                value: Binding(
+                                    get: { store.settings.card_opacity },
+                                    set: { store.updatePreferences(cardOpacity: $0) }
+                                ),
+                                in: 0.68...0.98,
+                                step: 0.02
+                            )
+                            Text("\(Int(store.settings.card_opacity * 100))%")
+                                .font(.caption)
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                                .frame(width: 42, alignment: .trailing)
+                        }
+                    } label: {
+                        Text("卡片不透明度")
+                    }
+
+                    HStack {
+                        Text("遮罩与卡片不透明度已内置 WCAG 对比度下限保护，极端壁纸下依然清晰。")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                        Spacer()
+                        Button("恢复默认材质") {
+                            store.updatePreferences(
+                                backgroundMode: "preset",
+                                backgroundPreset: "mist_blue",
+                                backgroundBlur: 14.0,
+                                backgroundScrim: 0.30,
+                                cardOpacity: 0.84
+                            )
+                        }
+                        .controlSize(.small)
+                    }
                 }
             }
 
@@ -194,6 +356,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
         .navigationTitle("设置")
         .onAppear { syncDrafts() }
         .onChange(of: store.settings) { _, _ in syncDrafts() }
@@ -203,5 +366,15 @@ struct SettingsView: View {
         portDraft = "\(store.settings.port)"
         delayUrlDraft = store.settings.delay_url
         delayTimeoutDraft = "\(store.settings.delay_timeout_ms)"
+    }
+
+    private func pickBackgroundImage() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.png, .jpeg, .heic, .webP]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        if panel.runModal() == .OK, let url = panel.url {
+            store.setBackgroundImage(url.path)
+        }
     }
 }

@@ -107,7 +107,6 @@ struct NodesView: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 10)
-        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     private func filteredNodes(for group: ProxyModel) -> [String] {
