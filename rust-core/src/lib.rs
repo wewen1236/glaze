@@ -883,4 +883,94 @@ mod tests {
         }
         Ok(())
     }
+
+    #[test]
+    fn global_mode_auto_selects_active_proxy_group_instead_of_direct() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let binary = core::executable()?;
+        let yaml = r#"
+proxies:
+  - name: "EdgeNode"
+    type: http
+    server: 127.0.0.1
+    port: 65530
+proxy-groups:
+  - name: "PROXY"
+    type: select
+    proxies:
+      - EdgeNode
+      - DIRECT
+rules:
+  - MATCH,PROXY
+"#;
+        let profile = config::Profile::new("GlobalCheck", yaml.into(), None)?;
+        let settings = config::Settings {
+            active: Some(profile.id.clone()),
+            profiles: vec![profile],
+            mode: config::Mode::Global,
+            ..Default::default()
+        };
+        settings.save(dir.path())?;
+
+        let (tx, rx) = mpsc::channel::<serde_json::Value>();
+        let stub = Arc::new(StubSystemProxy::new());
+        let eng = create_engine_internal(
+            dir.path().to_path_buf(),
+            binary,
+            stub,
+            Box::new(move |json| {
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(json) {
+                    let _ = tx.send(v);
+                }
+            }),
+        )?;
+        let raw = Box::into_raw(Box::new(eng));
+        let _ = rx.recv_timeout(Duration::from_secs(3))?;
+
+        let send_json = |v: serde_json::Value| unsafe {
+            let act = CString::new(v.to_string()).unwrap();
+            let mut err: *mut c_char = std::ptr::null_mut();
+            assert!(glaze_engine_dispatch(raw, act.as_ptr(), &mut err));
+        };
+
+        send_json(serde_json::json!({"type": "start"}));
+        let mut started_global_now = None;
+        let deadline = std::time::Instant::now() + Duration::from_secs(8);
+        while std::time::Instant::now() < deadline {
+            if let Ok(v) = rx.recv_timeout(Duration::from_millis(500)) {
+                if let Some(now) = v["proxies"]["GLOBAL"]["now"].as_str() {
+                    started_global_now = Some(now.to_owned());
+                    break;
+                }
+            }
+        }
+        assert_eq!(
+            started_global_now.as_deref(),
+            Some("PROXY"),
+            "GLOBAL mode must not stay on DIRECT on startup"
+        );
+
+        // Also verify runtime Rule -> Global auto-selects non-DIRECT target
+        send_json(serde_json::json!({"type": "mode", "mode": "rule"}));
+        send_json(serde_json::json!({"type": "select", "group": "GLOBAL", "name": "DIRECT"}));
+        send_json(serde_json::json!({"type": "mode", "mode": "global"}));
+
+        let mut switched_ok = false;
+        let deadline = std::time::Instant::now() + Duration::from_secs(6);
+        while std::time::Instant::now() < deadline {
+            if let Ok(v) = rx.recv_timeout(Duration::from_millis(400)) {
+                if v["proxies"]["GLOBAL"]["now"].as_str() == Some("PROXY") {
+                    switched_ok = true;
+                    break;
+                }
+            }
+        }
+        assert!(switched_ok, "Switching to GLOBAL mode must auto-select PROXY instead of DIRECT");
+
+        send_json(serde_json::json!({"type": "stop"}));
+        unsafe {
+            glaze_engine_destroy(raw);
+        }
+        Ok(())
+    }
 }

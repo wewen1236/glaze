@@ -71,7 +71,7 @@
 
 ### 第一步：下载与安装
 
-1. 前往 [GitHub Releases](https://github.com/wewen1236/glaze/releases/latest) 下载最新版 `Glaze-v0.1.1-arm64.zip`。
+1. 前往 [GitHub Releases](https://github.com/wewen1236/glaze/releases/latest) 下载最新版 `Glaze-v0.1.2-arm64.zip`。
 2. 解压后将 **`Glaze.app`** 拖入 `/Applications`（应用程序）目录。
 3. 由于本开源版本使用 Ad-hoc 本地签名（未经 Apple 付费公证），**首次打开**如系统提示“无法验证开发者”或“已损坏”，请在终端执行一次以下命令解除隔离属性后即可正常打开：
 
