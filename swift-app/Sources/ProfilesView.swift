@@ -5,7 +5,6 @@ import UniformTypeIdentifiers
 enum ProfileSheet: Identifiable {
     case subscription
     case shadowsocks
-    case residential
     case rename(ProfileModel)
     case editYaml(ProfileModel)
 
@@ -13,7 +12,6 @@ enum ProfileSheet: Identifiable {
         switch self {
         case .subscription: return "sub"
         case .shadowsocks: return "ss"
-        case .residential: return "res"
         case .rename(let p): return "rename-\(p.id)"
         case .editYaml(let p): return "yaml-\(p.id)"
         }
@@ -50,26 +48,12 @@ struct ProfilesView: View {
                 }
             }
         }
-        .onAppear {
-            if store.pendingResidentialImport {
-                store.pendingResidentialImport = false
-                activeSheet = .residential
-            }
-        }
-        .onChange(of: store.pendingResidentialImport) { _, pending in
-            if pending {
-                store.pendingResidentialImport = false
-                activeSheet = .residential
-            }
-        }
         .sheet(item: $activeSheet) { sheet in
             switch sheet {
             case .subscription:
                 SubscriptionImportSheet()
             case .shadowsocks:
                 ShadowsocksImportSheet()
-            case .residential:
-                ResidentialImportSheet()
             case .rename(let profile):
                 RenameProfileSheet(profile: profile)
             case .editYaml(let profile):
@@ -98,16 +82,6 @@ struct ProfilesView: View {
             } label: {
                 Label("Shadowsocks", systemImage: "server.rack")
             }
-
-            Button {
-                activeSheet = .residential
-            } label: {
-                Label(
-                    store.status.residential_name != nil ? "更换住宅出口" : "添加住宅出口",
-                    systemImage: "house.and.flag"
-                )
-            }
-            .disabled(store.status.residential_enabled)
 
             Spacer()
 
@@ -276,7 +250,7 @@ private struct ShadowsocksImportSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("添加 Shadowsocks 2022").font(.title3.bold())
             Form {
-                TextField("名称", text: $name, prompt: Text("例如 Lightsail"))
+                TextField("名称", text: $name, prompt: Text("例如 自建节点"))
                 TextField("服务器", text: $host, prompt: Text("域名或 IP 地址"))
                 TextField("端口", text: $port, prompt: Text("18443"))
                 LabeledContent("密码") {
@@ -295,59 +269,6 @@ private struct ShadowsocksImportSheet: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(UInt16(port) == nil || host.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty)
-            }
-        }
-        .padding(20)
-        .frame(width: 460)
-    }
-}
-
-private struct ResidentialImportSheet: View {
-    @Environment(AppStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
-    @ViewState private var name = ""
-    @ViewState private var proto = "socks5"
-    @ViewState private var host = ""
-    @ViewState private var port = "1080"
-    @ViewState private var username = ""
-    @ViewState private var password = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("配置住宅 IP 出口").font(.title3.bold())
-            Form {
-                TextField("名称", text: $name, prompt: Text("例如 日本住宅"))
-                Picker("协议", selection: $proto) {
-                    Text("SOCKS5").tag("socks5")
-                    Text("HTTP").tag("http")
-                    Text("HTTPS").tag("https")
-                }
-                TextField("服务器", text: $host, prompt: Text("域名或 IP 地址"))
-                TextField("端口", text: $port, prompt: Text("1080"))
-                TextField("用户名", text: $username, prompt: Text("无认证时留空"))
-                LabeledContent("密码") {
-                    SecretInputRow(placeholder: "无认证时留空", text: $password)
-                }
-            }
-            .formStyle(.grouped)
-            HStack {
-                Spacer()
-                Button("取消") { dismiss() }
-                Button("保存住宅出口") {
-                    if let p = UInt16(port) {
-                        store.addResidential(
-                            name: name,
-                            protocol: proto,
-                            host: host,
-                            port: p,
-                            username: username,
-                            password: password
-                        )
-                        dismiss()
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(UInt16(port) == nil || host.trimmingCharacters(in: .whitespaces).isEmpty || name.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
         .padding(20)

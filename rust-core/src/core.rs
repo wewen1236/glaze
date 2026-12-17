@@ -459,11 +459,15 @@ pub fn executable() -> Result<PathBuf> {
         candidates.push(cwd.join("../.local/mihomo"));
         candidates.push(cwd.join("../../.local/mihomo"));
     }
-    candidates.push(PathBuf::from("/Users/mac/Rust_Clash/.local/mihomo"));
+    if let Some(paths) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&paths) {
+            candidates.push(dir.join("mihomo"));
+        }
+    }
     candidates
         .into_iter()
         .find(|path| path.is_file())
-        .context("找不到随应用打包的 Mihomo 内核")
+        .context("找不到随应用打包的 Mihomo 内核（可通过 VERGE_GLASS_MIHOMO 指定路径）")
 }
 
 pub fn logs(root: &Path) -> Result<String> {

@@ -24,8 +24,6 @@ struct TelemetryModel: Codable, Equatable {
 struct StatusModel: Codable, Equatable {
     var running_version: String? = nil
     var active_port: UInt16? = nil
-    var residential_name: String? = nil
-    var residential_enabled: Bool = false
     var system_proxy: Bool = false
     var services: [String] = []
     var data_dir: String = ""
@@ -164,7 +162,6 @@ final class AppStore {
     var toastIsError: Bool = false
     var isSwitching: Bool = false
     var selectedTab: AppTab = .overview
-    var pendingResidentialImport: Bool = false
 
     private var revisions = RevisionsModel()
     private var engine: OpaquePointer? = nil
@@ -307,11 +304,6 @@ final class AppStore {
         dispatch(["type": "system_proxy", "enabled": enabled])
     }
 
-    func setResidential(_ enabled: Bool) {
-        isSwitching = true
-        dispatch(["type": "residential", "enabled": enabled])
-    }
-
     func setPort(_ port: UInt16) {
         dispatch(["type": "port", "port": Int(port)])
     }
@@ -359,25 +351,6 @@ final class AppStore {
             "name": name,
             "host": host,
             "port": Int(port),
-            "password": password,
-        ])
-    }
-
-    func addResidential(
-        name: String,
-        protocol kind: String,
-        host: String,
-        port: UInt16,
-        username: String,
-        password: String
-    ) {
-        dispatch([
-            "type": "add_residential",
-            "name": name,
-            "protocol": kind,
-            "host": host,
-            "port": Int(port),
-            "username": username,
             "password": password,
         ])
     }
@@ -457,11 +430,6 @@ final class AppStore {
         if NSApplication.shared.activationPolicy() != desired {
             NSApplication.shared.setActivationPolicy(desired)
         }
-    }
-
-    func jumpToResidentialConfig() {
-        selectedTab = .profiles
-        pendingResidentialImport = true
     }
 
     func showToast(_ message: String, isError: Bool) {

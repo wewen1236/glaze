@@ -4,7 +4,6 @@ import SwiftUI
 struct MainView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.colorScheme) private var colorScheme
-    @Namespace private var modeNS
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
@@ -20,17 +19,19 @@ struct MainView: View {
                     ))
                     .navigationSplitViewColumnWidth(min: 196, ideal: 214, max: 240)
                 } detail: {
-                    detailContent
-                        .navigationTitle("")
-                        .background(Color.clear)
-                        .toolbar {
-                            ToolbarItem(placement: .navigation) {
-                                pageTitleGlassCapsule
-                            }
-                            ToolbarItem(placement: .principal) {
-                                modeGlassSwitcher
-                            }
+                    VStack(spacing: 0) {
+                        pageHeader
+                        detailContent
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    .navigationTitle("")
+                    .background(Color.clear)
+                    .toolbar {
+                        ToolbarItem(placement: .principal) {
+                            modeSegmentedPicker
                         }
+                        .sharedBackgroundVisibility(.hidden)
+                    }
                 }
                 .scrollContentBackground(.hidden)
             }
@@ -98,62 +99,40 @@ struct MainView: View {
         }
     }
 
-    private var pageTitleGlassCapsule: some View {
-        HStack(spacing: 6) {
-            Image(systemName: store.selectedTab.symbol)
-                .font(.callout.weight(.semibold))
-                .foregroundStyle(AccentPalette.color(for: store.settings.accent))
+    private var pageHeader: some View {
+        HStack(spacing: 10) {
             Text(store.selectedTab.title)
-                .font(.callout.weight(.semibold))
+                .font(.title2.weight(.bold))
                 .foregroundStyle(GlassInk.primary(colorScheme))
+                .shadow(
+                    color: colorScheme == .dark ? Color.black.opacity(0.35) : Color.white.opacity(0.45),
+                    radius: 2,
+                    y: 1
+                )
+                .accessibilityIdentifier("page-header-title")
+            Spacer()
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 5)
-        .glassEffect(.regular, in: .capsule)
+        .padding(.horizontal, 22)
+        .padding(.top, 8)
+        .padding(.bottom, 4)
     }
 
-    @ViewBuilder
-    private var modeGlassSwitcher: some View {
-        if store.status.residential_enabled {
-            HStack(spacing: 6) {
-                Circle().fill(Color.green).frame(width: 6, height: 6)
-                Text("住宅出口接管")
-                    .font(.caption.weight(.semibold))
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .glassEffect(.regular, in: .capsule)
-        } else {
-            let modes: [(String, String)] = [("rule", "规则"), ("global", "全局"), ("direct", "直连")]
-            GlassEffectContainer(spacing: 4) {
-                HStack(spacing: 2) {
-                    ForEach(modes, id: \.0) { key, label in
-                        let selected = store.settings.mode == key
-                        Button {
-                            store.setMode(key)
-                        } label: {
-                            Text(label)
-                                .font(.callout.weight(selected ? .semibold : .regular))
-                                .foregroundStyle(selected ? .primary : .secondary)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 5)
-                                .background {
-                                    if selected {
-                                        Capsule()
-                                            .fill(Color.primary.opacity(0.12))
-                                            .matchedGeometryEffect(id: "mode-pill", in: modeNS)
-                                    }
-                                }
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("mode-\(key)")
-                    }
-                }
-                .padding(3)
-                .glassEffect(.regular, in: .capsule)
-            }
-            .animation(.snappy(duration: 0.2), value: store.settings.mode)
+    private var modeSegmentedPicker: some View {
+        Picker(
+            "路由模式",
+            selection: Binding(
+                get: { store.settings.mode },
+                set: { store.setMode($0) }
+            )
+        ) {
+            Text("规则").tag("rule").accessibilityIdentifier("mode-rule")
+            Text("全局").tag("global").accessibilityIdentifier("mode-global")
+            Text("直连").tag("direct").accessibilityIdentifier("mode-direct")
         }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(width: 210)
+        .accessibilityIdentifier("mode-picker")
     }
 
     @ViewBuilder

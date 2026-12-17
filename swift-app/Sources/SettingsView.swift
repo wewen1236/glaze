@@ -280,17 +280,6 @@ struct SettingsView: View {
                     }
                 }
                 .disabled(store.status.system_proxy)
-
-                LabeledContent("住宅 IP 出口") {
-                    HStack(spacing: 8) {
-                        Text(store.status.residential_name ?? "未配置")
-                            .foregroundStyle(.secondary)
-                        Button(store.status.residential_name != nil ? "更换出口" : "前往配置") {
-                            store.jumpToResidentialConfig()
-                        }
-                        .disabled(store.status.residential_enabled)
-                    }
-                }
             }
 
             Section("诊断与日志") {

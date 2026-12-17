@@ -13,6 +13,10 @@ struct OverviewView: View {
         "127.0.0.1:\(activePort)"
     }
 
+    private var shellExportCommand: String {
+        "export https_proxy=http://127.0.0.1:\(activePort) http_proxy=http://127.0.0.1:\(activePort) all_proxy=socks5://127.0.0.1:\(activePort)"
+    }
+
     var body: some View {
         GeometryReader { geo in
             ScrollView {
@@ -31,7 +35,9 @@ struct OverviewView: View {
                     .frame(minHeight: 230, maxHeight: .infinity)
                     quickControlsRow
                 }
-                .padding(20)
+                .padding(.horizontal, 20)
+                .padding(.top, 10)
+                .padding(.bottom, 20)
                 .frame(minHeight: geo.size.height, alignment: .top)
             }
         }
@@ -78,13 +84,9 @@ struct OverviewView: View {
                     }
                 }
                 HStack(spacing: 8) {
-                    Text(
-                        store.status.residential_enabled
-                            ? (store.status.residential_name ?? "住宅出口")
-                            : (store.settings.activeProfile?.name ?? "尚未选择配置")
-                    )
-                    .font(.callout.weight(.medium))
-                    .foregroundStyle(GlassInk.secondary(colorScheme))
+                    Text(store.settings.activeProfile?.name ?? "尚未选择配置")
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(GlassInk.secondary(colorScheme))
                     Text("·").foregroundStyle(GlassInk.muted(colorScheme))
                     Text(endpoint)
                         .font(.callout.monospaced().weight(.medium))
@@ -157,16 +159,13 @@ struct OverviewView: View {
             kpiCard(
                 title: "当前出口",
                 value: activeNodeSummary,
-                sub: store.status.residential_enabled ? "住宅 IP 模式" : "模式 · \(modeLabel)",
+                sub: "模式 · \(modeLabel)",
                 dot: store.status.isRunning ? .teal : nil
             )
         }
     }
 
     private var activeNodeSummary: String {
-        if store.status.residential_enabled {
-            return store.status.residential_name ?? "住宅出口"
-        }
         if store.settings.mode == "direct" {
             return "DIRECT"
         }
@@ -215,7 +214,7 @@ struct OverviewView: View {
             GridRow {
                 systemProxyCard
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                residentialCard
+                localProxyCard
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
@@ -277,65 +276,42 @@ struct OverviewView: View {
         .opaqueCard(highlight: store.status.system_proxy ? .green : nil)
     }
 
-    private var residentialCard: some View {
-        let configured = store.status.residential_name != nil
-        let canSwitch = configured && store.status.isRunning && !store.isSwitching
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label("住宅 IP 出口", systemImage: "house.and.flag")
+    private var localProxyCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Label("终端代理", systemImage: "terminal")
                     .font(.headline)
-                if store.status.residential_enabled {
-                    SemanticBadge(text: "已接管", tint: .green)
-                }
+                    .foregroundStyle(GlassInk.primary(colorScheme))
+                SemanticBadge(
+                    text: "Mixed :\(activePort)",
+                    tint: store.status.isRunning ? AccentPalette.color(for: store.settings.accent) : .secondary
+                )
                 Spacer()
-                if configured {
-                    Toggle(
-                        "",
-                        isOn: Binding(
-                            get: { store.status.residential_enabled },
-                            set: { store.setResidential($0) }
-                        )
-                    )
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .disabled(!canSwitch)
-                    .accessibilityIdentifier("residential-toggle")
-                } else {
-                    Button("去配置") {
-                        store.jumpToResidentialConfig()
-                    }
-                    .controlSize(.small)
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(shellExportCommand, forType: .string)
+                    store.showToast("已复制终端代理环境变量命令", isError: false)
+                } label: {
+                    Label("复制命令", systemImage: "doc.on.doc")
                 }
+                .controlSize(.small)
+                .accessibilityIdentifier("copy-shell-proxy-button")
             }
             HStack(spacing: 8) {
-                Text(residentialDetail)
-                    .font(.caption.weight(.medium))
+                Text("export http_proxy=http://\(endpoint) …")
+                    .font(.caption.monospaced().weight(.medium))
+                    .monospacedDigit()
                     .foregroundStyle(GlassInk.secondary(colorScheme))
                     .lineLimit(1)
+                    .truncationMode(.tail)
                 Spacer()
-                if configured && !store.status.residential_enabled {
-                    Button("更换") {
-                        store.jumpToResidentialConfig()
-                    }
-                    .controlSize(.small)
-                }
+                Text("HTTP / SOCKS5")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(GlassInk.muted(colorScheme))
             }
             .frame(minHeight: 24)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .opaqueCard(highlight: store.status.residential_enabled ? .green : nil)
-    }
-
-    private var residentialDetail: String {
-        guard let name = store.status.residential_name else {
-            return "尚未添加住宅出口代理，点击右侧前往配置"
-        }
-        if store.status.residential_enabled {
-            return "当前全部出口流量经由 · \(name)"
-        }
-        if store.status.isRunning {
-            return "\(name) · 关闭时走常规服务器线路"
-        }
-        return "\(name) · 启动代理后可热切换"
+        .opaqueCard()
     }
 }

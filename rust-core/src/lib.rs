@@ -65,7 +65,7 @@ pub fn create_engine_internal(
         .mode(0o600)
         .open(root.join("app.lock"))?;
     fs2::FileExt::try_lock_exclusive(&lock)
-        .context("另一个 Rust Clash / Verge Glass 实例正在运行（app.lock 冲突）")?;
+        .context("另一个 Verge Glass 实例正在运行（app.lock 冲突）")?;
     let settings = config::Settings::load(&root)?;
     let handle = worker::launch(root, binary, settings, lock, sys_proxy, on_emit);
     Ok(VergeEngine { handle })
@@ -528,10 +528,10 @@ mod tests {
         send_json(serde_json::json!({
             "type": "rename_profile",
             "id": pid,
-            "name": "Renamed Lightsail"
+            "name": "Renamed Profile"
         }));
         let renamed = rx.recv_timeout(Duration::from_secs(3))?;
-        assert_eq!(renamed["settings"]["profiles"][0]["name"], "Renamed Lightsail");
+        assert_eq!(renamed["settings"]["profiles"][0]["name"], "Renamed Profile");
 
         // 2. Reject invalid YAML without corrupting saved profile
         send_json(serde_json::json!({

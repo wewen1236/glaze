@@ -12,7 +12,7 @@ typedef struct VergeEngine VergeEngine;
 typedef void (*VergeStateCallback)(void *ctx, const char *json_utf8);
 
 /*
- * Create a new Verge Core engine bound to `data_dir` (or default ~/Library/Application Support/Rust Clash
+ * Create a new Verge Core engine bound to `data_dir` (or default ~/Library/Application Support/Verge Glass
  * / VERGE_GLASS_DATA_DIR if NULL) and `mihomo_path` (or bundled executable if NULL).
  * Acquires the shared `app.lock` exclusive advisory lock.
  * Returns NULL on error and writes a newly allocated UTF-8 error message to `*err_out`

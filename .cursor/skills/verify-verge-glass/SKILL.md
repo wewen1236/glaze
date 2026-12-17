@@ -1,17 +1,17 @@
 ---
 name: verify-verge-glass
-description: "Verify Verge Glass (macOS 26 native SwiftUI Liquid Glass desktop proxy client + Rust C-ABI Mihomo core) by launching an isolated instance with a disposable data directory, driving core proxy/lock/UI journeys, and capturing durable proof artifacts. Reach for this skill after changing rust-core, FFI contracts, SwiftUI views, or packaging scripts."
+description: "Verify Verge Glass (macOS 26 native SwiftUI Liquid Glass desktop proxy client + Rust C-ABI Mihomo core) by launching an isolated instance with a disposable data directory, driving core proxy/lock/UI/hygiene journeys, and capturing durable proof artifacts. Reach for this skill after changing rust-core, FFI contracts, SwiftUI views, or packaging scripts."
 ---
 
 # Verify Verge Glass
 
-Use this skill to prove user-facing behavior of **Verge Glass** (`dist/Verge Glass.app`) without touching the user's real `~/Library/Application Support/Rust Clash` profiles, active proxy session, or macOS system proxy settings.
+Use this skill to prove user-facing behavior of **Verge Glass** (`dist/Verge Glass.app`) without touching the user's real `~/Library/Application Support/Verge Glass` profiles, active proxy session, or macOS system proxy settings.
 
 Read [`features/README.md`](./features/README.md) before driving a feature, then follow the matching feature recipe.
 
 ## Isolation Contract
 
-- Never drive an instance running against `~/Library/Application Support/Rust Clash`.
+- Never drive an instance running against `~/Library/Application Support/Verge Glass`.
 - Always pass a unique `--run-id <id>` (for example `RUN_ID=$(date +%s)-$$`) to `control-verge`.
 - Disposable state lives exclusively under `/tmp/verge-glass-verify-$RUN_ID` via `VERGE_GLASS_DATA_DIR`.
 - Proof artifacts live under `.verify-artifacts/$RUN_ID/` inside `verge-glass/` and **must survive cleanup**.
@@ -53,11 +53,15 @@ Doctor passes only when ALL four checks succeed:
 
 Drive mapped journeys through `control-verge`:
 
+- **Open-source hygiene & single-layer toolbar invariant gate:**
+  ```bash
+  "$CONTROL" oss-hygiene --artifact "$ARTIFACTS/oss-hygiene/hygiene.txt"
+  ```
 - **Packaged end-to-end proxy & Mihomo API verification (`--self-test`):**
   ```bash
   "$CONTROL" self-test --artifact "$ARTIFACTS/proxy-lifecycle/self-test.txt"
   ```
-- **Rust C-ABI engine seam verification (lock contention, null/bad JSON FFI safety, legacy schema compatibility, busy-port fallback, revision-slice monotonicity):**
+- **Rust C-ABI engine seam verification (lock contention, null/bad JSON FFI safety, schema defaults, busy-port fallback, revision-slice monotonicity, background clamping & WCAG contrast):**
   ```bash
   "$CONTROL" seam-test --artifact "$ARTIFACTS/seam-verification/cargo-test.txt"
   ```
@@ -70,7 +74,7 @@ Drive mapped journeys through `control-verge`:
   "$CONTROL" ui-proof --run-id "$RUN_ID" --artifact "$ARTIFACTS/overview-dashboard/ui-proof.txt"
   ```
 
-For interactive GUI clicking/screenshots on macOS when Accessibility & Screen Recording permissions are granted, inspect `VergeGlass` accessibility identifiers (`nav-overview`, `nav-nodes`, `nav-profiles`, `nav-rules`, `nav-connections`, `nav-logs`, `nav-settings`, `mode-rule`, `mode-global`, `mode-direct`, `proxy-status-title`, `proxy-endpoint-label`, `proxy-toggle-button`) rather than pixel coordinates.
+For interactive GUI clicking/screenshots on macOS when Accessibility & Screen Recording permissions are granted, inspect `VergeGlass` accessibility identifiers (`nav-overview`, `nav-nodes`, `nav-profiles`, `nav-rules`, `nav-connections`, `nav-logs`, `nav-settings`, `page-header-title`, `mode-picker`, `mode-rule`, `mode-global`, `mode-direct`, `proxy-status-title`, `proxy-endpoint-label`, `proxy-toggle-button`, `copy-shell-proxy-button`) rather than pixel coordinates.
 
 ## Evidence
 
@@ -91,10 +95,10 @@ Always run cleanup at the end of every run — including failed iterations:
 ```
 
 Cleanup rules:
-- Sends `SIGTERM` (then `SIGKILL` only if still alive after 3s) **strictly to the exact PID recorded in `/tmp/verge-glass-verify-$RUN_ID/pid`** — never kills by process name (`pkill`/`killall`), so the user's own `Rust Clash` or `Verge Glass` session is never harmed.
+- Sends `SIGTERM` (then `SIGKILL` only if still alive after 3s) **strictly to the exact PID recorded in `/tmp/verge-glass-verify-$RUN_ID/pid`** — never kills by process name (`pkill`/`killall`), so the user's own running proxy session is never harmed.
 - Deletes `/tmp/verge-glass-verify-$RUN_ID`.
 - **Never deletes `.verify-artifacts/$RUN_ID/`**.
 
 ## Helpers
 
-- [`.cursor/skills/verify-verge-glass/scripts/control-verge`](./scripts/control-verge) — executable harness supporting `seed`, `launch`, `doctor`, `self-test`, `seam-test`, `lock-proof`, `ui-proof`, and `cleanup`.
+- [`.cursor/skills/verify-verge-glass/scripts/control-verge`](./scripts/control-verge) — executable harness supporting `seed`, `launch`, `doctor`, `oss-hygiene`, `self-test`, `seam-test`, `lock-proof`, `ui-proof`, and `cleanup`.

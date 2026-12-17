@@ -13,17 +13,17 @@ The current desktop proxy client built on an immediate-mode cross-platform GUI (
 
 Build **Verge Glass** in an isolated workspace directory (removing the discarded `liquid-clash` prototype) using a **Core–Shell Architecture**:
 
-- Compile the Rust backend into a panic-safe **C-ABI `staticlib`** that owns configuration persistence, Mihomo data-plane lifecycle, system proxy mutation with crash-safe rollback, residential exit switching, and shared advisory process locking with the legacy client.
+- Compile the Rust backend into a panic-safe **C-ABI `staticlib`** that owns configuration persistence, Mihomo data-plane lifecycle, system proxy mutation with crash-safe rollback, and advisory single-instance process locking (`app.lock`).
 - Build a thin, native **macOS 26 SwiftUI retained-mode shell** as the control plane, communicating with the Rust core via a **unidirectional Model–Update–View (MVU) state-action loop** with revision-sliced state snapshots.
 - Strictly enforce Apple macOS 26 **Navigation Layer vs. Content Layer** separation: real `.glassEffect()` Liquid Glass and **Concentric Geometry** live exclusively on the floating sidebar, toolbar capsules, and popover/overlay surfaces, while the high-density Clash Verge Rev 7-view content workspace stays crisp, opaque, and driven by **Semantic Color Tokens** and **Tabular Figures**.
 - Provide full **Menu Bar residency** (`MenuBarExtra`) with configurable activation policy so closing the main window keeps proxying uninterrupted, while surfacing core crashes or OS proxy state drift immediately in the menu bar.
 
 ## User Stories
 
-### Workspace Isolation, Data Compatibility & Process Safety
-1. As a user migrating from the existing Codex Rust Clash client, I want the new application to live in its own clean directory and remove the discarded prototype folder, so that the new codebase never mixes with or corrupts the original client files.
-2. As an existing user, I want Verge Glass to read my existing application data directory automatically, so that all my saved Lightsail profiles, SSH tunnel configurations, subscriptions, and residential exit settings work immediately without re-importing.
-3. As a macOS user, I want Verge Glass to share the same advisory exclusive process lock as the original Rust Clash app, so that accidentally launching both clients simultaneously is blocked with a clear notice rather than corrupting settings or fighting over macOS system proxy settings.
+### Workspace Isolation, Data Directory & Process Safety
+1. As an open-source contributor, I want Verge Glass to live in its own clean, self-contained repository with portable build scripts and zero private/personal references, so that anyone can clone and build it cleanly on macOS 26.
+2. As a macOS user, I want Verge Glass to store all profiles, settings, custom backgrounds, and logs in its own dedicated `~/Library/Application Support/Verge Glass` directory (overridable via `VERGE_GLASS_DATA_DIR`), so that configuration stays clean and isolated.
+3. As a macOS user, I want Verge Glass to enforce an advisory exclusive process lock (`app.lock`), so that accidentally launching two instances simultaneously is blocked with a clear notice rather than corrupting settings or fighting over macOS system proxy settings.
 4. As a user, I want the application to persist a system-proxy rollback snapshot before modifying macOS network settings and restore it automatically on startup after an unexpected crash, so that a crash never leaves my Mac unable to connect to the internet.
 5. As a user, I want quitting the application (`⌘Q` or Menu Bar Quit) to gracefully restore macOS system proxy settings and terminate the Mihomo core, so that no orphaned proxy process or stale proxy configuration remains behind.
 6. As a user, I want any unexpected Rust error across the native bridge to be safely contained and surfaced as a UI error message, so that backend faults never abort or crash the SwiftUI application.
@@ -39,17 +39,17 @@ Build **Verge Glass** in an isolated workspace directory (removing the discarded
 ### Menu Bar Residency & Window Lifecycle
 13. As a daily proxy user, I want Verge Glass to stay resident in the macOS menu bar with a clear status indicator icon, so that I can see proxy health at a glance even when the main window is closed.
 14. As a user, I want closing the main window to hide the window without stopping the Mihomo proxy, so that my network routing stays active cleanly in the background.
-15. As a user, I want to click the menu bar icon to open a compact Liquid Glass control popover showing proxy start/stop toggle, routing mode selector (Rule / Global / Direct), live upload/download speeds, system proxy and residential exit toggles, quick node switching for the primary selector group, and buttons to open the main window or quit completely, so that routine tasks require no full window switch.
+15. As a user, I want to click the menu bar icon to open a compact Liquid Glass control popover showing proxy start/stop toggle, routing mode selector (Rule / Global / Direct), live upload/download speeds, system proxy toggle, quick node switching for the primary selector group, and buttons to open the main window or quit completely, so that routine tasks require no full window switch.
 16. As a user, I want an optional setting to display real-time transfer speed next to the menu bar icon (off by default), so that I can opt into live top-bar telemetry without forcing layout churn on users who prefer a minimal icon.
 17. As a user, I want to choose whether the Dock icon stays visible (`.regular` activation policy, default) or hides when the main window is closed (`.accessory`), so that I can tailor window-switching behavior to my macOS workflow.
 18. As a user, I want the menu bar icon to visibly reflect an error/warning state if the Mihomo core exits unexpectedly or OS system proxy settings drift out of sync while the window is closed, so that silent background failures are noticed immediately.
 
 ### Overview Dashboard (概览)
-19. As a user opening the app, I want a top status control bar showing running state, Mihomo version, active profile or residential exit name, local listening address with one-click copy, and a prominent Start/Stop button with loading feedback, so that I can control the core in one click.
+19. As a user opening the app, I want a top status control bar showing running state, Mihomo version, active profile name, local listening address with one-click copy, and a prominent Start/Stop button with loading feedback, so that I can control the core in one click.
 20. As a user, I want a 4-column KPI metric strip displaying real-time download rate, real-time upload rate, cumulative traffic, and active connection count / active node, so that I get Clash Verge Rev-level situational awareness at a glance.
-21. As a user, I want a native Swift Charts dual-series real-time traffic chart (last 60 seconds) with peak scale labeling and interactive hover crosshair readout, so that I can inspect throughput spikes cleanly.
-22. As a user, I want quick-access dashboard cards for toggling macOS System Proxy (with network service selector) and toggling the Residential IP Exit, so that common switching actions are immediately reachable from Overview.
-23. As a user, I want a floating Liquid Glass segmented control in the toolbar to switch routing modes (Rule / Global / Direct) from any page, with clear indication when Residential Exit overrides standard routing modes, so that I never lose track of how traffic is routed.
+21. As a user, I want a smooth 60fps monotone Hermite real-time traffic chart (last 60 seconds) with zero backward loops or overshoot and damped Y-axis scaling, so that throughput spikes remain clean and readable.
+22. As a user, I want pixel-equal-height quick-access dashboard cards for toggling macOS System Proxy (with network service selector) and copying local terminal proxy environment commands (`export http_proxy=...`), so that common workflows are immediately reachable from Overview.
+23. As a user, I want a single-layer native segmented control in the toolbar (with `.sharedBackgroundVisibility(.hidden)` preventing double capsules) to switch routing modes (Rule / Global / Direct) from any page, paired with a clean frameless content header title, so that chrome stays minimal and crisp.
 
 ### Nodes Matrix (节点)
 24. As a user with many proxy nodes, I want proxy groups displayed as collapsible sections containing an adaptive 3-column grid of node cards, so that I can scan and pick nodes efficiently without excessive scrolling.
@@ -59,7 +59,7 @@ Build **Verge Glass** in an isolated workspace directory (removing the discarded
 28. As a user, I want toolbar controls to search nodes by name, sort nodes (Default / Latency / Name), hide timed-out nodes, and jump to the currently selected node, so that managing large subscriptions stays effortless.
 
 ### Profiles Vault (配置)
-29. As a user, I want to import local Mihomo YAML files, add HTTPS subscriptions, add Shadowsocks 2022 nodes, and configure or replace a Residential IP Exit, so that all existing onboarding workflows remain intact.
+29. As a user, I want to import local Mihomo YAML files, add HTTPS subscriptions, and add Shadowsocks 2022 nodes, so that all standard proxy onboarding workflows are supported cleanly.
 30. As a user, I want show/hide toggles on sensitive fields (subscription URL and passwords) when adding configurations, so that I can verify pasted credentials without shoulder-surfing exposure.
 31. As a user, I want to rename existing profiles and view or edit their YAML source in a modal editor with syntax and structure validation before saving, so that I can inspect or tweak rules and proxies without external editors.
 32. As a user, I want to refresh HTTPS subscriptions, switch the active profile (when stopped), delete profiles with inline confirmation, and reveal the configuration directory in Finder, so that profile maintenance is complete and safe.
@@ -77,7 +77,7 @@ Build **Verge Glass** in an isolated workspace directory (removing the discarded
 38. As a user, I want the Logs page to provide keyword search, log-level filter pills (`All / ERROR / WARN / INFO`), level-based semantic coloring, an auto-scroll-to-bottom toggle, clear-view action, and one-click copy to clipboard, so that diagnosing core behavior is fast and comfortable.
 
 ### Settings (设置)
-39. As a user, I want a dedicated Settings page organized into clear macOS preference sections covering Appearance (theme mode, accent color, menu bar speed, Dock visibility), Core & Proxy (listening port with automatic busy-port fallback notice, auto-start proxy on launch, system proxy network interface, residential exit management), Diagnostics (delay test URL, timeout, kernel log level), and About/Core (Mihomo version, open data directory), so that all configuration lives in one predictable place.
+39. As a user, I want a dedicated Settings page organized into clear macOS preference sections covering Appearance (theme mode, accent color, menu bar speed, Dock visibility), Background & Material (presets, local image upload, blur, luminance-adaptive scrim, card opacity), Core & Proxy (listening port with automatic busy-port fallback notice, auto-start proxy on launch, system proxy network interface), Diagnostics (delay test URL, timeout, kernel log level), and About/Core (Mihomo version, open data directory), so that all configuration lives in one predictable place.
 
 ## Implementation Decisions
 
@@ -98,7 +98,7 @@ Build **Verge Glass** in an isolated workspace directory (removing the discarded
       rules: u64,       // Mihomo routing rules list
       settings: u64,    // profiles, active id, port, mode, preferences
       logs: u64,        // tailed kernel log buffer
-      status: u64,      // running version, system_proxy, residential, drift/error alerts
+      status: u64,      // running version, system_proxy, drift/error alerts
   }
   ```
 
@@ -121,10 +121,10 @@ Build **Verge Glass** in an isolated workspace directory (removing the discarded
   - Advisory lock contention against an existing `app.lock` holder
   - Profile CRUD (import, rename, YAML edit validation rejection & acceptance, activation, removal)
   - Core lifecycle (startup, automatic busy-port fallback, routing mode switching, proxy selection, group delay testing, rules retrieval, connection listing & closing, configurable log level)
-  - Residential IP exit hot-switching and rollback on failure
+  - Background image persistence, parameter clamping, and WCAG contrast verification
   - Revision-slice monotonicity (telemetry ticks do not bump `settings` or `rules` revisions)
   - FFI panic containment and clean memory lifecycle
-- **Secondary Seam (End-to-End Packaged Binary Self-Test & Build Verification)**: Retain and extend the existing `--self-test` pattern (prior art in the current repository's self-test and residential exit switch test) against the packaged `.app` bundle's bundled Mihomo executable with local loopback HTTP/SOCKS5 listeners, plus verify Swift compilation against macOS 26 SDK and `codesign --verify --deep --strict`.
+- **Secondary Seam (End-to-End Packaged Binary Self-Test & Build Verification)**: Run `--self-test` against the packaged `.app` bundle's bundled Mihomo executable with local loopback HTTP/SOCKS5 listeners, verify Swift compilation against macOS 26 SDK and `codesign --verify --deep --strict`, and enforce `scripts/check-oss-hygiene.sh`.
 
 ## Out of Scope
 

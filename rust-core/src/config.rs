@@ -51,23 +51,6 @@ pub struct Profile {
 }
 
 impl Profile {
-    pub fn load_residential(root: &Path) -> Result<Option<Self>> {
-        let data = match fs::read(root.join("residential.json")) {
-            Ok(data) => data,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error.into()),
-        };
-        let profile: Self = serde_json::from_slice(&data).context("无法读取住宅出口配置")?;
-        if profile.id.len() != 32 || !profile.id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            bail!("住宅出口配置 ID 无效");
-        }
-        Ok(Some(profile))
-    }
-
-    pub fn save_residential(&self, root: &Path) -> Result<()> {
-        atomic_write(&root.join("residential.json"), &serde_json::to_vec(self)?)
-    }
-
     pub fn validate_name(name: &str) -> Result<String> {
         let name = name.trim();
         if name.is_empty() || name.chars().count() > 80 {
@@ -262,7 +245,7 @@ pub fn data_dir() -> Result<PathBuf> {
         }
     }
     let home = std::env::var_os("HOME").context("没有找到用户目录")?;
-    Ok(PathBuf::from(home).join("Library/Application Support/Rust Clash"))
+    Ok(PathBuf::from(home).join("Library/Application Support/Verge Glass"))
 }
 
 pub fn private_dir(path: &Path) -> Result<()> {
@@ -355,7 +338,7 @@ fn apply_node_policy(config: &mut Mapping) -> Result<()> {
     else {
         return Ok(());
     };
-    let Some(name @ ("Lightsail" | "Shadowsocks")) = proxy.get("name").and_then(Value::as_str)
+    let Some(name @ "Shadowsocks") = proxy.get("name").and_then(Value::as_str)
     else {
         return Ok(());
     };
@@ -490,73 +473,6 @@ pub fn ss_profile(name: &str, server: &str, port: u16, password: &str) -> Result
             "port": port, "password": password.trim(), "cipher": "2022-blake3-aes-256-gcm", "udp": true}],
         "proxy-groups": [{"name": "节点选择", "type": "select", "proxies": ["Shadowsocks", "DIRECT"]}],
         "rules": ["MATCH,节点选择"],
-    });
-    Profile::new(name, serde_yaml::to_string(&value)?, None)
-}
-
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ExitProtocol {
-    #[default]
-    Socks5,
-    Http,
-    Https,
-}
-
-pub fn residential_profile(
-    name: &str,
-    protocol: ExitProtocol,
-    server: &str,
-    port: u16,
-    username: &str,
-    password: &str,
-) -> Result<Profile> {
-    let server = server.trim().trim_matches(['[', ']']);
-    if server.is_empty() || server.contains(char::is_whitespace) || port == 0 {
-        bail!("请输入住宅代理服务器地址和有效端口");
-    }
-    let username = username.trim();
-    let password = password.trim();
-    if username.is_empty() != password.is_empty() {
-        bail!("住宅代理认证须同时填写用户名和密码，或两者留空");
-    }
-    let mut proxy = serde_json::Map::new();
-    proxy.insert("name".into(), "住宅出口".into());
-    proxy.insert(
-        "type".into(),
-        match protocol {
-            ExitProtocol::Socks5 => "socks5",
-            ExitProtocol::Http | ExitProtocol::Https => "http",
-        }
-        .into(),
-    );
-    proxy.insert("server".into(), server.into());
-    proxy.insert("port".into(), port.into());
-    if protocol == ExitProtocol::Https {
-        proxy.insert("tls".into(), true.into());
-    }
-    if !username.is_empty() {
-        proxy.insert("username".into(), username.into());
-        proxy.insert("password".into(), password.into());
-    }
-    let value = serde_json::json!({
-        "proxies": [proxy],
-        "proxy-groups": [
-            {"name": "节点选择", "type": "select", "proxies": ["住宅出口", "DIRECT"]},
-            {"name": "GLOBAL", "type": "select", "proxies": ["住宅出口"]},
-        ],
-        "rules": [
-            "DOMAIN-SUFFIX,localhost,DIRECT",
-            "DOMAIN-SUFFIX,local,DIRECT",
-            "DOMAIN-SUFFIX,lan,DIRECT",
-            "IP-CIDR,127.0.0.0/8,DIRECT,no-resolve",
-            "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
-            "IP-CIDR,172.16.0.0/12,DIRECT,no-resolve",
-            "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
-            "IP-CIDR6,::1/128,DIRECT,no-resolve",
-            "IP-CIDR6,fc00::/7,DIRECT,no-resolve",
-            "MATCH,节点选择",
-        ],
     });
     Profile::new(name, serde_yaml::to_string(&value)?, None)
 }

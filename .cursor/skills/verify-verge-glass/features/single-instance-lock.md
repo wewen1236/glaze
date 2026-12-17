@@ -1,6 +1,6 @@
 # Single-instance advisory lock
 
-Single-instance advisory lock prevents two instances of Verge Glass (or Verge Glass alongside legacy Rust Clash) from sharing the same application data directory simultaneously and corrupting settings or macOS system proxy state.
+Single-instance advisory lock prevents two instances of Verge Glass from sharing the same application data directory simultaneously and corrupting settings or macOS system proxy state.
 
 ## Sub-features
 
@@ -11,7 +11,7 @@ Single-instance advisory lock prevents two instances of Verge Glass (or Verge Gl
 ## How to get to it (user POV)
 
 - Launch `Verge Glass.app` once (holds `app.lock` in the active data directory).
-- Launch a second `Verge Glass.app` (or legacy `Rust Clash.app`) against the same data directory; the second instance displays the lock conflict screen instead of starting a second Mihomo worker.
+- Launch a second `Verge Glass.app` against the same data directory; the second instance displays the lock conflict screen instead of starting a second Mihomo worker.
 
 ## Driving it with control-verge
 
@@ -26,5 +26,5 @@ Preconditions:
 
 ## Gotchas
 
-- Never test lock contention against the user's real `~/Library/Application Support/Rust Clash/app.lock`. Always isolate with `VERGE_GLASS_DATA_DIR`.
+- Never test lock contention against the user's real `~/Library/Application Support/Verge Glass/app.lock`. Always isolate with `VERGE_GLASS_DATA_DIR`.
 - `flock` locks are advisory; checking only for file existence (`test -f app.lock`) is a false positive because the file persists on disk after shutdown. Always test with `LOCK_EX | LOCK_NB`.

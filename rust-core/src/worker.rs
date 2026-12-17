@@ -1,4 +1,4 @@
-use crate::config::{self, ExitProtocol, Mode, Profile, Settings};
+use crate::config::{self, Mode, Profile, Settings};
 use crate::core::{self, Connection, Core, Proxy, RuleItem, Snapshot};
 use crate::system_proxy::SystemProxyBackend;
 use anyhow::{bail, Context, Result};
@@ -30,17 +30,6 @@ pub enum Action {
         host: String,
         port: u16,
         password: String,
-    },
-    AddResidential {
-        name: String,
-        protocol: ExitProtocol,
-        host: String,
-        port: u16,
-        username: String,
-        password: String,
-    },
-    Residential {
-        enabled: bool,
     },
     Activate {
         id: String,
@@ -128,8 +117,6 @@ pub struct TelemetrySlice {
 pub struct StatusSlice {
     pub running_version: Option<String>,
     pub active_port: Option<u16>,
-    pub residential_name: Option<String>,
-    pub residential_enabled: bool,
     pub system_proxy: bool,
     pub services: Vec<String>,
     pub data_dir: String,
@@ -211,12 +198,6 @@ pub fn launch(
         };
         if let Err(error) = worker.sys_proxy.restore(&worker.root) {
             worker.set_error(error);
-        }
-        match Profile::load_residential(&worker.root) {
-            Ok(profile) => {
-                worker.state.status.residential_name = profile.map(|p| p.name);
-            }
-            Err(error) => worker.set_error(error),
         }
         worker.state.status.services = worker.sys_proxy.services().unwrap_or_default();
         worker.state.logs = core::logs(&worker.root).unwrap_or_default();
@@ -389,7 +370,6 @@ impl Worker {
         self.state.status.system_proxy = false;
         self.state.status.running_version = None;
         self.state.status.active_port = None;
-        self.state.status.residential_enabled = false;
         self.state.status.drift_alert = None;
         self.state.revisions.status += 1;
 
@@ -418,7 +398,6 @@ impl Worker {
                 self.state.status.running_version = None;
                 self.state.status.active_port = None;
                 self.state.status.system_proxy = false;
-                self.state.status.residential_enabled = false;
                 self.state.status.drift_alert = Some("Mihomo 内核异常退出，系统代理已自动恢复".into());
                 self.state.revisions.status += 1;
                 self.state.telemetry = TelemetrySlice::default();
@@ -457,40 +436,6 @@ impl Worker {
                     Err(_) => {}
                 }
             }
-        }
-        Ok(())
-    }
-
-    fn switch_residential(&mut self, enabled: bool) -> Result<()> {
-        if self.state.status.residential_enabled == enabled {
-            return Ok(());
-        }
-        self.core()?;
-        let mut settings = self.state.settings.clone();
-        let residential;
-        let profile = if enabled {
-            settings.mode = Mode::Rule;
-            residential = Profile::load_residential(&self.root)?.context("请先配置住宅出口")?;
-            &residential
-        } else {
-            settings.active().context("请先选用服务器配置")?
-        };
-        let mut next = Core::start(&self.binary, &self.root, &settings, profile)?;
-        let live = next.poll()?;
-        let rules = next.rules().unwrap_or_default();
-        if self.state.status.system_proxy {
-            self.sys_proxy.switch_port(&self.root, next.port)?;
-        }
-        self.state.status.running_version = Some(next.version.clone());
-        self.state.status.active_port = Some(next.port);
-        self.state.status.residential_enabled = enabled;
-        self.state.status.drift_alert = None;
-        self.state.revisions.status += 1;
-        self.core = Some(next);
-        self.apply_snapshot(live);
-        if self.state.rules != rules {
-            self.state.rules = rules;
-            self.state.revisions.rules += 1;
         }
         Ok(())
     }
@@ -559,25 +504,6 @@ impl Worker {
                 let profile = config::ss_profile(&name, &host, port, &password)?;
                 self.add_profile(profile)?;
             }
-            Action::AddResidential {
-                name,
-                protocol,
-                host,
-                port,
-                username,
-                password,
-            } => {
-                if self.state.status.residential_enabled {
-                    bail!("请先关闭住宅 IP");
-                }
-                let profile = config::residential_profile(
-                    &name, protocol, &host, port, &username, &password,
-                )?;
-                profile.save_residential(&self.root)?;
-                self.state.status.residential_name = Some(profile.name);
-                self.set_notice("配置已保存");
-            }
-            Action::Residential { enabled } => self.switch_residential(enabled)?,
             Action::Activate { id } => {
                 self.stopped()?;
                 if !self.state.settings.profiles.iter().any(|p| p.id == id) {
@@ -627,9 +553,6 @@ impl Worker {
                 });
             }
             Action::Mode { mode } => {
-                if self.state.status.residential_enabled {
-                    bail!("请先关闭住宅 IP 再切换代理模式");
-                }
                 let previous = self.state.settings.mode;
                 if previous == mode {
                     return Ok(());

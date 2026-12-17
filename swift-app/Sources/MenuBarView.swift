@@ -79,31 +79,19 @@ struct MenuBarPopoverView: View {
             }
 
             // Mode segmented control
-            if store.status.residential_enabled {
-                HStack(spacing: 6) {
-                    Image(systemName: "house.and.flag.fill").foregroundStyle(.green)
-                    Text("住宅出口已接管 · \(store.status.residential_name ?? "")")
-                        .font(.caption.weight(.medium))
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-            } else {
-                Picker(
-                    "路由模式",
-                    selection: Binding(
-                        get: { store.settings.mode },
-                        set: { store.setMode($0) }
-                    )
-                ) {
-                    Text("规则").tag("rule")
-                    Text("全局").tag("global")
-                    Text("直连").tag("direct")
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+            Picker(
+                "路由模式",
+                selection: Binding(
+                    get: { store.settings.mode },
+                    set: { store.setMode($0) }
+                )
+            ) {
+                Text("规则").tag("rule")
+                Text("全局").tag("global")
+                Text("直连").tag("direct")
             }
+            .pickerStyle(.segmented)
+            .labelsHidden()
 
             // Live tabular rates
             HStack(spacing: 12) {
@@ -141,44 +129,22 @@ struct MenuBarPopoverView: View {
             .padding(10)
             .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
 
-            // Quick toggles: System Proxy + Residential Exit
-            VStack(spacing: 8) {
-                HStack {
-                    Label("系统代理（\(store.settings.service)）", systemImage: "globe")
-                        .font(.callout)
-                    Spacer()
-                    Toggle(
-                        "",
-                        isOn: Binding(
-                            get: { store.status.system_proxy },
-                            set: { store.setSystemProxy($0) }
-                        )
+            // Quick toggle: System Proxy
+            HStack {
+                Label("系统代理（\(store.settings.service)）", systemImage: "globe")
+                    .font(.callout)
+                Spacer()
+                Toggle(
+                    "",
+                    isOn: Binding(
+                        get: { store.status.system_proxy },
+                        set: { store.setSystemProxy($0) }
                     )
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .disabled(!store.status.isRunning && !store.status.system_proxy)
-                }
-
-                if let resName = store.status.residential_name {
-                    HStack {
-                        Label("住宅出口（\(resName)）", systemImage: "house.and.flag")
-                            .font(.callout)
-                            .lineLimit(1)
-                        Spacer()
-                        Toggle(
-                            "",
-                            isOn: Binding(
-                                get: { store.status.residential_enabled },
-                                set: { store.setResidential($0) }
-                            )
-                        )
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .controlSize(.small)
-                        .disabled(!store.status.isRunning || store.isSwitching)
-                    }
-                }
+                )
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .disabled(!store.status.isRunning && !store.status.system_proxy)
             }
 
             // Primary strategy group quick node picker

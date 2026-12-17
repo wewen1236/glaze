@@ -6,8 +6,26 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
 APP_BUNDLE="$REPO_ROOT/dist/Verge Glass.app"
 APP_BIN="$APP_BUNDLE/Contents/MacOS/VergeGlass"
 MIHOMO_BIN="$APP_BUNDLE/Contents/MacOS/mihomo"
-CARGO_HOME_DIR="${CARGO_HOME:-/Users/mac/Rust_Clash/.local/cargo}"
-RUSTUP_HOME_DIR="${RUSTUP_HOME:-/Users/mac/Rust_Clash/.local/rustup}"
+
+resolve_cargo() {
+  if command -v cargo >/dev/null 2>&1; then
+    CARGO_BIN="$(command -v cargo)"
+    CARGO_EXTRA=()
+    return 0
+  fi
+  for base in "$REPO_ROOT/.local" "$REPO_ROOT/../.local"; do
+    if [[ -x "$base/cargo/bin/cargo" ]]; then
+      export CARGO_HOME="${CARGO_HOME:-$base/cargo}"
+      export RUSTUP_HOME="${RUSTUP_HOME:-$base/rustup}"
+      export PATH="$CARGO_HOME/bin:$PATH"
+      CARGO_BIN="$CARGO_HOME/bin/cargo"
+      CARGO_EXTRA=(--offline)
+      return 0
+    fi
+  done
+  echo "error: cargo not found on PATH or repo-relative .local/cargo" >&2
+  return 1
+}
 
 usage() {
   cat <<'EOF'
@@ -17,10 +35,11 @@ Subcommands:
   seed        --run-id <id>                       Create disposable data dir + valid seed profile
   launch      --run-id <id>                       Build if missing and launch isolated VergeGlass instance
   doctor      --run-id <id>                       Read-only health check on launched instance & bundle
+  oss-hygiene --artifact <path>                   Run open-source hygiene & single-layer toolbar gate
   self-test   --artifact <path>                   Run packaged --self-test and save proof transcript
   seam-test   --artifact <path>                   Run Rust C-ABI engine seam tests and save proof transcript
-  lock-proof  --run-id <id> --artifact <path>     Prove second instance is blocked by shared app.lock
-  ui-proof    --run-id <id> --artifact <path>     Inspect live macOS window / process metadata & screenshot if permitted
+  lock-proof  --run-id <id> --artifact <path>     Prove second instance is blocked by app.lock
+  ui-proof    --run-id <id> --artifact <path>     Inspect live macOS window / process metadata
   cleanup     --run-id <id>                       Stop ONLY our spawned PID and delete disposable data dir (keeps artifacts)
 EOF
 }
@@ -116,7 +135,6 @@ cmd_launch() {
   local pid=$!
   echo "$pid" >"$dir/pid"
 
-  # Wait until app.lock is actively locked by our process (ready state)
   local ready=0
   for _ in $(seq 1 40); do
     if ! kill -0 "$pid" 2>/dev/null; then
@@ -221,6 +239,36 @@ PY
   [[ "$ok" -eq 1 ]]
 }
 
+cmd_oss_hygiene() {
+  local artifact=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --artifact) artifact="$2"; shift 2 ;;
+      *) echo "Unknown arg: $1" >&2; exit 2 ;;
+    esac
+  done
+  [[ -n "$artifact" ]] || { echo "--artifact is required" >&2; exit 2; }
+  mkdir -p "$(dirname "$artifact")"
+
+  set +e
+  local out
+  out="$(bash "$REPO_ROOT/scripts/check-oss-hygiene.sh" 2>&1)"
+  local code=$?
+  set -e
+
+  {
+    echo "# Verge Glass OSS Hygiene & Toolbar Invariant proof"
+    echo "timestamp: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "command: bash scripts/check-oss-hygiene.sh"
+    echo "exit_code: $code"
+    echo "--- output ---"
+    printf '%s\n' "$out"
+  } >"$artifact"
+
+  cat "$artifact"
+  return "$code"
+}
+
 cmd_self_test() {
   local artifact=""
   while [[ $# -gt 0 ]]; do
@@ -262,16 +310,17 @@ cmd_seam_test() {
   [[ -n "$artifact" ]] || { echo "--artifact is required" >&2; exit 2; }
   mkdir -p "$(dirname "$artifact")"
 
+  resolve_cargo
   set +e
   local out
-  out="$(cd "$REPO_ROOT/rust-core" && CARGO_HOME="$CARGO_HOME_DIR" RUSTUP_HOME="$RUSTUP_HOME_DIR" "$CARGO_HOME_DIR/bin/cargo" test --offline 2>&1)"
+  out="$(cd "$REPO_ROOT/rust-core" && VERGE_GLASS_MIHOMO="$MIHOMO_BIN" "$CARGO_BIN" test "${CARGO_EXTRA[@]}" 2>&1)"
   local code=$?
   set -e
 
   {
     echo "# Verge Glass Rust C-ABI Engine Seam Test proof"
     echo "timestamp: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    echo "command: cargo test --offline"
+    echo "command: cargo test ${CARGO_EXTRA[*]:-}"
     echo "exit_code: $code"
     echo "--- output ---"
     printf '%s\n' "$out"
@@ -298,7 +347,6 @@ cmd_lock_proof() {
   local pid
   pid="$(cat "$dir/pid")"
 
-  # Verify flock contention from an independent process while our launched instance holds app.lock
   set +e
   local check_out
   check_out="$(python3 - "$dir/app.lock" <<'PY'
@@ -406,6 +454,7 @@ case "$sub" in
   seed) cmd_seed "$@" ;;
   launch) cmd_launch "$@" ;;
   doctor) cmd_doctor "$@" ;;
+  oss-hygiene) cmd_oss_hygiene "$@" ;;
   self-test) cmd_self_test "$@" ;;
   seam-test) cmd_seam_test "$@" ;;
   lock-proof) cmd_lock_proof "$@" ;;
