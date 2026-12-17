@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct OverviewView: View {
     @Environment(AppStore.self) private var store
@@ -24,11 +25,15 @@ struct OverviewView: View {
                     if let drift = store.status.drift_alert {
                         driftBanner(drift)
                     }
+                    if store.settings.profiles.isEmpty {
+                        quickStartBanner
+                    }
                     statusBarCard
                     kpiStrip
                     TrafficCanvasView(
                         samples: store.trafficHistory,
                         isRunning: store.status.isRunning,
+                        isWindowVisible: store.isMainWindowVisible && store.selectedTab == .overview,
                         accentColor: AccentPalette.color(for: store.settings.accent)
                     )
                     .opaqueCard()
@@ -41,6 +46,51 @@ struct OverviewView: View {
                 .frame(minHeight: geo.size.height, alignment: .top)
             }
         }
+    }
+
+    private var quickStartBanner: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "sparkles")
+                .font(.title2)
+                .foregroundStyle(AccentPalette.color(for: store.settings.accent))
+            VStack(alignment: .leading, spacing: 3) {
+                Text("快速开始使用 Verge Glass")
+                    .font(.headline)
+                    .foregroundStyle(GlassInk.primary(colorScheme))
+                Text("直接拖拽 .yaml / .yml 文件到此窗口，或一键导入本地配置 / 剪贴板 HTTPS 订阅链接。")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(GlassInk.secondary(colorScheme))
+            }
+            Spacer()
+            Button("导入 YAML") {
+                let panel = NSOpenPanel()
+                panel.allowedContentTypes = [
+                    UTType(filenameExtension: "yaml") ?? .plainText,
+                    UTType(filenameExtension: "yml") ?? .plainText,
+                ]
+                panel.allowsMultipleSelection = false
+                if panel.runModal() == .OK, let url = panel.url {
+                    store.addFile(url.path)
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+
+            Button("粘贴订阅") {
+                if let clip = NSPasteboard.general.string(forType: .string)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines),
+                   clip.hasPrefix("https://")
+                {
+                    let host = URL(string: clip)?.host ?? "订阅配置"
+                    store.addSubscription(name: host, url: clip)
+                } else {
+                    store.selectedTab = .profiles
+                    store.showToast("剪贴板未检测到 https:// 订阅链接，请在配置页手动添加", isError: false)
+                }
+            }
+            .controlSize(.small)
+        }
+        .opaqueCard(padding: 14, highlight: AccentPalette.color(for: store.settings.accent))
     }
 
     private func driftBanner(_ message: String) -> some View {

@@ -6,7 +6,7 @@ Open-source hygiene ensures Verge Glass contains zero private infrastructure ref
 
 - `zero-private-strings` verifies the repository contains zero personal proxy labels, legacy client references, or hardcoded home directory paths.
 - `portable-build-resolution` confirms `scripts/build-app.sh` and `control-verge` resolve Rust, Mihomo, and app icon assets dynamically without machine-specific paths.
-- `single-layer-toolbar` confirms `MainView.swift` applies `.sharedBackgroundVisibility(.hidden)` on the principal `ToolbarItem` and never nests `.glassEffect(...)` inside `.toolbar { ... }`.
+- `single-layer-toolbar` confirms `MainView.swift` keeps macOS 26 `ToolbarItem`'s native single-layer Liquid Glass platter around the segmented mode `Picker` without nesting `.glassEffect(...)` (zero double rings) and without stripping the platter via `.sharedBackgroundVisibility(.hidden)` on a bare `Picker` (zero naked frameless segments).
 
 ## How to get to it (user POV)
 
@@ -23,4 +23,4 @@ Preconditions:
 ## Gotchas
 
 - Never add machine-specific `/Users/<name>/...` paths into scripts, Rust fallbacks, docs, or verification skill files; prefer `PATH`, environment variables (`MIHOMO_BIN`, `CARGO_HOME`), or repo-relative paths.
-- Never place `.glassEffect(...)` inside a macOS 26 `ToolbarItem` without hiding its shared platter; prefer native segmented `Picker` with `.sharedBackgroundVisibility(.hidden)`.
+- Never place `.glassEffect(...)` inside a macOS 26 `ToolbarItem` without hiding its shared platter (causes double rings), and never apply `.sharedBackgroundVisibility(.hidden)` to a bare native `Picker` (strips the Liquid Glass capsule entirely).

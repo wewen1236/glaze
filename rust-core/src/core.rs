@@ -299,7 +299,7 @@ impl Core {
         Ok(response.delay)
     }
 
-    pub fn group_delay(&self, group: &str, url: &str, timeout_ms: u32) -> Result<usize> {
+    pub fn group_delay(&self, group: &str, url: &str, timeout_ms: u32) -> Result<BTreeMap<String, u64>> {
         let timeout_str = timeout_ms.to_string();
         let req_timeout = Duration::from_millis(timeout_ms as u64 + 3500);
         let response: BTreeMap<String, u64> = self
@@ -310,7 +310,7 @@ impl Core {
             .send()?
             .error_for_status()?
             .json()?;
-        Ok(response.len())
+        Ok(response)
     }
 
     pub fn rules(&self) -> Result<Vec<RuleItem>> {
@@ -477,8 +477,8 @@ pub fn logs(root: &Path) -> Result<String> {
         Err(error) => return Err(error.into()),
     };
     let length = file.metadata()?.len();
-    file.seek(SeekFrom::Start(length.saturating_sub(32 * 1024)))?;
+    file.seek(SeekFrom::Start(length.saturating_sub(16 * 1024)))?;
     let mut buffer = Vec::new();
-    file.take(32 * 1024).read_to_end(&mut buffer)?;
+    file.take(16 * 1024).read_to_end(&mut buffer)?;
     Ok(String::from_utf8_lossy(&buffer).into_owned())
 }

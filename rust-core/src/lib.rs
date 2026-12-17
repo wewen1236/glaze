@@ -162,12 +162,14 @@ pub unsafe extern "C" fn verge_engine_snapshot(
             bail!("engine 指针为空");
         }
         let eng = &*engine;
-        let json = eng
-            .handle
-            .latest_json
-            .lock()
-            .map_err(|_| anyhow::anyhow!("状态锁已损坏"))?
-            .clone();
+        let json = {
+            let guard = eng
+                .handle
+                .shared_state
+                .lock()
+                .map_err(|_| anyhow::anyhow!("状态锁已损坏"))?;
+            serde_json::to_string(&*guard)?
+        };
         Ok(CString::new(json)?)
     }));
 
@@ -332,7 +334,43 @@ pub unsafe extern "C" fn verge_run_self_test(
 mod tests {
     use super::*;
     use crate::system_proxy::StubSystemProxy;
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc;
+
+    struct TrackingAllocator;
+
+    static LIVE_BYTES: AtomicUsize = AtomicUsize::new(0);
+
+    #[global_allocator]
+    static GLOBAL: TrackingAllocator = TrackingAllocator;
+
+    unsafe impl GlobalAlloc for TrackingAllocator {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            let ptr = System.alloc(layout);
+            if !ptr.is_null() {
+                LIVE_BYTES.fetch_add(layout.size(), Ordering::Relaxed);
+            }
+            ptr
+        }
+
+        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+            LIVE_BYTES.fetch_sub(layout.size(), Ordering::Relaxed);
+            System.dealloc(ptr, layout);
+        }
+
+        unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+            let new_ptr = System.realloc(ptr, layout, new_size);
+            if !new_ptr.is_null() {
+                if new_size >= layout.size() {
+                    LIVE_BYTES.fetch_add(new_size - layout.size(), Ordering::Relaxed);
+                } else {
+                    LIVE_BYTES.fetch_sub(layout.size() - new_size, Ordering::Relaxed);
+                }
+            }
+            new_ptr
+        }
+    }
 
     fn sample_yaml() -> String {
         "proxy-groups:\n  - name: Local Check\n    type: select\n    proxies: [DIRECT, REJECT]\nrules:\n  - 'DOMAIN-SUFFIX,localhost,DIRECT'\n  - 'MATCH,Local Check'\n".into()
@@ -467,7 +505,7 @@ mod tests {
         let settings_rev_1 = snap1["revisions"]["settings"].as_u64().unwrap();
         let telemetry_rev_1 = snap1["revisions"]["telemetry"].as_u64().unwrap();
 
-        // Wait for next 1 Hz telemetry tick: telemetry rev advances, settings rev stays constant
+        // Wait for next 250ms telemetry tick: ONLY telemetry delta is emitted (< 512 bytes)
         let tick = rx.recv_timeout(Duration::from_secs(3))?;
         assert!(
             tick["revisions"]["telemetry"].as_u64().unwrap() > telemetry_rev_1,
@@ -477,6 +515,19 @@ mod tests {
             tick["revisions"]["settings"].as_u64().unwrap(),
             settings_rev_1,
             "settings rev must NOT bump on telemetry tick"
+        );
+        assert!(
+            tick.get("settings").is_none(),
+            "delta tick must omit unchanged settings slice"
+        );
+        assert!(
+            tick.get("rules").is_none(),
+            "delta tick must omit unchanged rules slice"
+        );
+        assert!(
+            tick.to_string().len() < 512,
+            "telemetry delta payload should be compact (< 512B), got {}",
+            tick.to_string().len()
         );
 
         // Stop and destroy cleanly
@@ -541,10 +592,9 @@ mod tests {
         }));
         let rejected = rx.recv_timeout(Duration::from_secs(3))?;
         assert_eq!(rejected["status"]["error"], true);
-        assert!(rejected["settings"]["profiles"][0]["yaml"]
-            .as_str()
-            .unwrap()
-            .contains("Local Check"));
+        assert!(rejected.get("settings").is_none(), "rejected YAML must not bump settings");
+        let after_reject = config::Settings::load(dir.path())?;
+        assert!(after_reject.profiles[0].yaml.contains("Local Check"));
 
         // 3. Accept valid YAML edit
         let updated_yaml = "proxy-groups:\n  - name: Updated Group\n    type: select\n    proxies: [DIRECT]\nrules: ['MATCH,Updated Group']\n";
@@ -584,6 +634,59 @@ mod tests {
         assert!(reloaded.show_menubar_speed);
         let rt_yaml = config::runtime(&reloaded.profiles[0], &reloaded, 17890, 19090, "sec", None)?;
         assert!(rt_yaml.contains("log-level: info"));
+
+        unsafe {
+            verge_engine_destroy(raw);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn rust_core_heap_stays_under_one_megabyte_budget() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let binary = core::executable()?;
+        let profile = config::Profile::new("Heap Probe", sample_yaml(), None)?;
+        let settings = config::Settings {
+            active: Some(profile.id.clone()),
+            profiles: vec![profile],
+            ..Default::default()
+        };
+        settings.save(dir.path())?;
+
+        let (tx, rx) = mpsc::channel::<usize>();
+        let stub = Arc::new(StubSystemProxy::new());
+        let before = LIVE_BYTES.load(Ordering::Relaxed);
+        let eng = create_engine_internal(
+            dir.path().to_path_buf(),
+            binary,
+            stub,
+            Box::new(move |json| {
+                let _ = tx.send(json.len());
+            }),
+        )?;
+        let raw = Box::into_raw(Box::new(eng));
+        let _initial_len = rx.recv_timeout(Duration::from_secs(3))?;
+
+        // Toggle window visibility off and verify compact delta + sub-1 MiB Rust heap footprint
+        unsafe {
+            let act = CString::new(r#"{"type":"set_window_visible","visible":false}"#)?;
+            let mut err: *mut c_char = std::ptr::null_mut();
+            assert!(verge_engine_dispatch(raw, act.as_ptr(), &mut err));
+        }
+        std::thread::sleep(Duration::from_millis(80));
+        let after = LIVE_BYTES.load(Ordering::Relaxed);
+        let delta_bytes = after.saturating_sub(before);
+        eprintln!(
+            "RUST_CORE_HEAP_BYTES live_total={}B ({:.1} KiB) engine_delta={}B ({:.1} KiB)",
+            after,
+            after as f64 / 1024.0,
+            delta_bytes,
+            delta_bytes as f64 / 1024.0
+        );
+        assert!(
+            delta_bytes < 1024 * 1024,
+            "Rust core engine incremental heap exceeded 1 MiB budget: {delta_bytes} bytes"
+        );
 
         unsafe {
             verge_engine_destroy(raw);

@@ -64,12 +64,15 @@ swiftc \
   -parse-as-library \
   -import-objc-header rust-core/include/verge_core.h \
   swift-app/Sources/Theme.swift \
+  swift-app/Sources/BackgroundView.swift \
   swift-app/Sources/Bridge.swift \
   swift-app/Sources/TrafficCanvasView.swift \
   "$tmp/test_main.swift" \
   rust-core/target/release/libverge_core.a \
   -framework SwiftUI \
   -framework AppKit \
+  -framework ServiceManagement \
+  -framework ImageIO \
   -framework Security \
   -framework SystemConfiguration \
   -framework CoreFoundation \

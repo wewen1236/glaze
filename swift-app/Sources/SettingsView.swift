@@ -57,6 +57,14 @@ struct SettingsView: View {
                 }
 
                 Toggle(
+                    "登录 macOS 时自动启动",
+                    isOn: Binding(
+                        get: { store.launchAtLogin },
+                        set: { store.setLaunchAtLogin($0) }
+                    )
+                )
+
+                Toggle(
                     "菜单栏显示实时网速",
                     isOn: Binding(
                         get: { store.settings.show_menubar_speed },
@@ -222,9 +230,9 @@ struct SettingsView: View {
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                         Spacer()
-                        Button("恢复默认材质") {
+                        Button("恢复极省内存纯底色") {
                             store.updatePreferences(
-                                backgroundMode: "preset",
+                                backgroundMode: "none",
                                 backgroundPreset: "mist_blue",
                                 backgroundBlur: 4.0,
                                 backgroundScrim: 0.18,

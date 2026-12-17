@@ -210,6 +210,7 @@ struct MenuBarPopoverView: View {
 
             HStack {
                 Button {
+                    store.setWindowVisible(true)
                     NSApplication.shared.activate(ignoringOtherApps: true)
                     openWindow(id: "main")
                 } label: {

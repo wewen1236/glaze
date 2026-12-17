@@ -116,7 +116,7 @@ fn default_dock_policy() -> String {
 }
 
 fn default_background_mode() -> String {
-    "preset".into()
+    "none".into()
 }
 
 fn default_background_preset() -> String {

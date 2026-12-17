@@ -196,6 +196,14 @@ struct NodesView: View {
                 }
 
                 Button {
+                    store.delayAndSelectFastest(name)
+                } label: {
+                    Label("优选最快", systemImage: "wand.and.stars")
+                }
+                .controlSize(.small)
+                .help("并发测速并自动切换到最低延迟节点")
+
+                Button {
                     store.delayGroup(name)
                 } label: {
                     Label("全部测速", systemImage: "bolt.fill")

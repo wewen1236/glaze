@@ -4,8 +4,35 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var store: AppStore?
     var reopenMainWindow: (() -> Void)?
+    private var closeObserver: NSObjectProtocol?
+    private var keyObserver: NSObjectProtocol?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        closeObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let win = note.object as? NSWindow, win.title == "Verge Glass" else { return }
+            Task { @MainActor in
+                self?.store?.setWindowVisible(false)
+            }
+        }
+        keyObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didBecomeKeyNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let win = note.object as? NSWindow, win.title == "Verge Glass" else { return }
+            Task { @MainActor in
+                self?.store?.setWindowVisible(true)
+            }
+        }
+    }
 
     func applicationWillTerminate(_ notification: Notification) {
+        if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
+        if let keyObserver { NotificationCenter.default.removeObserver(keyObserver) }
         store?.shutdown()
     }
 
@@ -34,12 +61,53 @@ struct VergeGlassApp: App {
                 .onAppear {
                     delegate.store = store
                     delegate.reopenMainWindow = {
+                        store.setWindowVisible(true)
                         openWindow(id: "main")
                     }
+                    store.setWindowVisible(true)
                     store.applyDockPolicy(store.settings.dock_policy)
                 }
         }
         .defaultSize(width: 1100, height: 740)
+        .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button("偏好设置…") {
+                    store.setWindowVisible(true)
+                    openWindow(id: "main")
+                    store.selectedTab = .settings
+                }
+                .keyboardShortcut(",", modifiers: .command)
+            }
+            CommandMenu("代理控制") {
+                Button(store.status.isRunning ? "停止代理" : "启动代理") {
+                    store.toggleProxy()
+                }
+                .keyboardShortcut("r", modifiers: .command)
+                .disabled(store.isSwitching || (!store.status.isRunning && store.settings.activeProfile == nil))
+
+                Button(store.status.system_proxy ? "关闭系统代理" : "开启系统代理") {
+                    store.setSystemProxy(!store.status.system_proxy)
+                }
+                .keyboardShortcut("s", modifiers: [.command, .shift])
+                .disabled(!store.status.isRunning && !store.status.system_proxy)
+
+                Divider()
+
+                Button("规则模式") { store.setMode("rule") }
+                Button("全局模式") { store.setMode("global") }
+                Button("直连模式") { store.setMode("direct") }
+            }
+            CommandMenu("导航") {
+                ForEach(Array(AppTab.allCases.enumerated()), id: \.element.id) { idx, tab in
+                    Button(tab.title) {
+                        store.setWindowVisible(true)
+                        openWindow(id: "main")
+                        store.selectedTab = tab
+                    }
+                    .keyboardShortcut(KeyEquivalent(Character("\(idx + 1)")), modifiers: .command)
+                }
+            }
+        }
 
         MenuBarExtra {
             MenuBarPopoverView()

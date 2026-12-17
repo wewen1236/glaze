@@ -25,11 +25,10 @@ else
   echo "OK: Zero private/personal references or hardcoded /Users/... paths."
 fi
 
-# 2. Verify macOS 26 toolbar single-layer invariant (no nested .glassEffect inside ToolbarItem).
-if ! grep -q "sharedBackgroundVisibility(.hidden)" swift-app/Sources/MainView.swift; then
-  echo "FAIL: MainView.swift missing .sharedBackgroundVisibility(.hidden) on ToolbarItem." >&2
-  FAIL=1
-elif python3 - swift-app/Sources/MainView.swift <<'PY'
+# 2. Verify macOS 26 toolbar single-layer capsule invariant:
+#    - Keep ToolbarItem's native Liquid Glass shared platter (do NOT hide it on a bare Picker -> 0 layers)
+#    - Do NOT nest custom .glassEffect(...) inside .toolbar { ... } (-> 2 layers double ring)
+if python3 - swift-app/Sources/MainView.swift <<'PY'
 import re, sys
 src = open(sys.argv[1], encoding="utf-8").read()
 m = re.search(r'\.toolbar\s*\{(.*?)\n\s*\}', src, re.S)
@@ -40,7 +39,10 @@ block = m.group(1)
 if ".glassEffect(" in block or "pageTitleGlassCapsule" in src:
     print("FAIL: nested .glassEffect or legacy title capsule detected in MainView.swift toolbar", file=sys.stderr)
     sys.exit(1)
-print("OK: Toolbar single-layer Liquid Glass invariant verified.")
+if "sharedBackgroundVisibility(.hidden)" in block and ".glassEffect(" not in block:
+    print("FAIL: bare Picker with .sharedBackgroundVisibility(.hidden) loses single-layer Liquid Glass capsule", file=sys.stderr)
+    sys.exit(1)
+print("OK: Toolbar single-layer native Liquid Glass capsule invariant verified.")
 PY
 then
   :

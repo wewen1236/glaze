@@ -179,6 +179,7 @@ struct TrafficCanvasView: View {
     @Environment(\.colorScheme) private var colorScheme
     let samples: [TrafficSample]
     let isRunning: Bool
+    let isWindowVisible: Bool
     let accentColor: Color
 
     @ViewState private var hoverX: CGFloat? = nil
@@ -204,7 +205,7 @@ struct TrafficCanvasView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !isRunning)) { timeline in
+                    TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !isRunning || !isWindowVisible)) { timeline in
                         let now = timeline.date
                         let maxY = ceiling.step(target: Double(rawPeak), now: now)
                         chartCanvas(now: now, maxY: maxY)
@@ -367,7 +368,6 @@ struct TrafficCanvasView: View {
                         }
                     }
                 }
-                .drawingGroup()
 
                 // Floating Liquid Glass hover readout pill
                 if let hovered {

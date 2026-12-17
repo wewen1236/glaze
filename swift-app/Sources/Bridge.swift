@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Observation
+import ServiceManagement
 
 struct RevisionsModel: Codable, Equatable {
     var telemetry: UInt64 = 0
@@ -64,7 +65,7 @@ struct SettingsModel: Codable, Equatable {
     var accent: String = "blue"
     var show_menubar_speed: Bool = false
     var dock_policy: String = "regular"
-    var background_mode: String = "preset"
+    var background_mode: String = "none"
     var background_preset: String = "mist_blue"
     var background_image: String? = nil
     var background_blur: Double = 4.0
@@ -115,13 +116,13 @@ struct RuleModel: Codable, Equatable, Identifiable {
 
 struct StateSnapshotModel: Codable {
     var revisions: RevisionsModel
-    var status: StatusModel
-    var telemetry: TelemetryModel
-    var settings: SettingsModel
-    var proxies: [String: ProxyModel]
-    var connections: [ConnectionModel]
-    var rules: [RuleModel]
-    var logs: String
+    var status: StatusModel?
+    var telemetry: TelemetryModel?
+    var settings: SettingsModel?
+    var proxies: [String: ProxyModel]?
+    var connections: [ConnectionModel]?
+    var rules: [RuleModel]?
+    var logs: String?
 }
 
 struct TrafficSample: Identifiable, Equatable {
@@ -162,6 +163,8 @@ final class AppStore {
     var toastIsError: Bool = false
     var isSwitching: Bool = false
     var selectedTab: AppTab = .overview
+    var isMainWindowVisible: Bool = true
+    var launchAtLogin: Bool = false
 
     private var revisions = RevisionsModel()
     private var engine: OpaquePointer? = nil
@@ -169,6 +172,7 @@ final class AppStore {
     private var toastTask: Task<Void, Never>? = nil
 
     init() {
+        launchAtLogin = (SMAppService.mainApp.status == .enabled)
         bootEngine()
     }
 
@@ -210,22 +214,22 @@ final class AppStore {
               let snap = try? JSONDecoder().decode(StateSnapshotModel.self, from: data)
         else { return }
 
-        if snap.revisions.status != revisions.status {
+        if let nextStatus = snap.status, snap.revisions.status != revisions.status {
             let prevNotice = status.notice
             let wasRunning = status.isRunning
-            status = snap.status
+            status = nextStatus
             revisions.status = snap.revisions.status
             isSwitching = false
             if !status.notice.isEmpty && status.notice != prevNotice {
                 showToast(status.notice, isError: status.error)
             }
             if !status.isRunning && wasRunning {
-                trafficHistory.removeAll()
+                trafficHistory.removeAll(keepingCapacity: false)
             }
         }
 
-        if snap.revisions.telemetry != revisions.telemetry {
-            telemetry = snap.telemetry
+        if let nextTelemetry = snap.telemetry, snap.revisions.telemetry != revisions.telemetry {
+            telemetry = nextTelemetry
             revisions.telemetry = snap.revisions.telemetry
             if status.isRunning && telemetry.sampled_epoch_ms > 0 {
                 if trafficHistory.last?.id != telemetry.sampled_epoch_ms {
@@ -244,29 +248,32 @@ final class AppStore {
             }
         }
 
-        if snap.revisions.settings != revisions.settings {
-            settings = snap.settings
+        if let nextSettings = snap.settings, snap.revisions.settings != revisions.settings {
+            settings = nextSettings
             revisions.settings = snap.revisions.settings
+            if settings.background_mode != "image" {
+                WallpaperCache.shared.evict()
+            }
             applyDockPolicy(settings.dock_policy)
         }
 
-        if snap.revisions.proxies != revisions.proxies {
-            proxies = snap.proxies
+        if let nextProxies = snap.proxies, snap.revisions.proxies != revisions.proxies {
+            proxies = nextProxies
             revisions.proxies = snap.revisions.proxies
         }
 
-        if snap.revisions.connections != revisions.connections {
-            connections = snap.connections
+        if let nextConnections = snap.connections, snap.revisions.connections != revisions.connections {
+            connections = nextConnections
             revisions.connections = snap.revisions.connections
         }
 
-        if snap.revisions.rules != revisions.rules {
-            rules = snap.rules
+        if let nextRules = snap.rules, snap.revisions.rules != revisions.rules {
+            rules = nextRules
             revisions.rules = snap.revisions.rules
         }
 
-        if snap.revisions.logs != revisions.logs {
-            logs = snap.logs
+        if let nextLogs = snap.logs, snap.revisions.logs != revisions.logs {
+            logs = nextLogs
             revisions.logs = snap.revisions.logs
         }
     }
@@ -323,6 +330,35 @@ final class AppStore {
     func delayGroup(_ group: String) {
         dispatch(["type": "delay_group", "group": group])
         showToast("正在测速策略组 \(group)…", isError: false)
+    }
+
+    func delayAndSelectFastest(_ group: String) {
+        dispatch(["type": "delay_and_select_fastest", "group": group])
+        showToast("正在测速并自动优选 \(group)…", isError: false)
+    }
+
+    func setWindowVisible(_ visible: Bool) {
+        guard isMainWindowVisible != visible else { return }
+        isMainWindowVisible = visible
+        if !visible {
+            WallpaperCache.shared.evict()
+        }
+        dispatch(["type": "set_window_visible", "visible": visible])
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            launchAtLogin = (SMAppService.mainApp.status == .enabled)
+            showToast(launchAtLogin ? "已开启登录时自动启动" : "已关闭登录时自动启动", isError: false)
+        } catch {
+            launchAtLogin = (SMAppService.mainApp.status == .enabled)
+            showToast("无法更改登录启动项（请将应用放入 /Applications 后重试）", isError: true)
+        }
     }
 
     func closeConnection(_ id: String?) {

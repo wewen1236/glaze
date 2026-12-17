@@ -69,6 +69,7 @@ swiftc \
   rust-core/target/release/libverge_core.a \
   -framework SwiftUI \
   -framework AppKit \
+  -framework ServiceManagement \
   -framework ImageIO \
   -framework UniformTypeIdentifiers \
   -framework Security \

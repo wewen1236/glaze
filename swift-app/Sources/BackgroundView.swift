@@ -112,6 +112,12 @@ final class WallpaperCache {
     private var cachedMtime: Date? = nil
     private var cached: CachedWallpaper? = nil
 
+    func evict() {
+        cachedPath = nil
+        cachedMtime = nil
+        cached = nil
+    }
+
     func load(for path: String?) -> CachedWallpaper? {
         guard let path, !path.isEmpty else {
             cachedPath = nil
@@ -129,7 +135,7 @@ final class WallpaperCache {
         }
         let opts: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceThumbnailMaxPixelSize: 2560,
+            kCGImageSourceThumbnailMaxPixelSize: 1600,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true,
         ]

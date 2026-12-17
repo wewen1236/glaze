@@ -1,50 +1,110 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct MainView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.colorScheme) private var colorScheme
+    @ViewState private var isDropTargeted: Bool = false
 
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
-            AppBackgroundView()
-
-            if let startupError = store.startupError {
-                lockConflictView(startupError)
+        Group {
+            if !store.isMainWindowVisible {
+                // Shed heavy view hierarchy, Liquid Glass surfaces, and wallpaper textures when parked in Menu Bar
+                Color.clear
             } else {
-                NavigationSplitView {
-                    sidebar(selection: Binding(
-                        get: { Optional(store.selectedTab) },
-                        set: { if let tab = $0 { store.selectedTab = tab } }
-                    ))
-                    .navigationSplitViewColumnWidth(min: 196, ideal: 214, max: 240)
-                } detail: {
-                    VStack(spacing: 0) {
-                        pageHeader
-                        detailContent
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                    .navigationTitle("")
-                    .background(Color.clear)
-                    .toolbar {
-                        ToolbarItem(placement: .principal) {
-                            modeSegmentedPicker
+                ZStack(alignment: .bottomTrailing) {
+                    AppBackgroundView()
+
+                    if let startupError = store.startupError {
+                        lockConflictView(startupError)
+                    } else {
+                        NavigationSplitView {
+                            sidebar(selection: Binding(
+                                get: { Optional(store.selectedTab) },
+                                set: { if let tab = $0 { store.selectedTab = tab } }
+                            ))
+                            .navigationSplitViewColumnWidth(min: 196, ideal: 214, max: 240)
+                        } detail: {
+                            VStack(spacing: 0) {
+                                pageHeader
+                                detailContent
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }
+                            .navigationTitle("")
+                            .background(Color.clear)
+                            .toolbar {
+                                // Native macOS 26 single-layer Liquid Glass capsule matching the sidebar toggle button
+                                ToolbarItem(placement: .principal) {
+                                    modeSegmentedPicker
+                                }
+                            }
                         }
-                        .sharedBackgroundVisibility(.hidden)
+                        .scrollContentBackground(.hidden)
+                    }
+
+                    if isDropTargeted {
+                        yamlDropOverlay
+                    }
+
+                    if let msg = store.toastMessage {
+                        toastOverlay(message: msg, isError: store.toastIsError)
+                            .padding(20)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
-                .scrollContentBackground(.hidden)
-            }
-
-            if let msg = store.toastMessage {
-                toastOverlay(message: msg, isError: store.toastIsError)
-                    .padding(20)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+                    handleYamlDrop(providers)
+                }
             }
         }
         .animation(.snappy(duration: 0.22), value: store.toastMessage)
         .tint(AccentPalette.color(for: store.settings.accent))
         .preferredColorScheme(AccentPalette.colorScheme(for: store.settings.appearance))
+    }
+
+    private func handleYamlDrop(_ providers: [NSItemProvider]) -> Bool {
+        var accepted = false
+        for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+            accepted = true
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                let url: URL? = {
+                    if let data = item as? Data {
+                        return URL(dataRepresentation: data, relativeTo: nil)
+                    }
+                    return item as? URL
+                }()
+                guard let url else { return }
+                let ext = url.pathExtension.lowercased()
+                Task { @MainActor in
+                    if ext == "yaml" || ext == "yml" {
+                        store.addFile(url.path)
+                        store.selectedTab = .profiles
+                    } else {
+                        store.showToast("仅支持拖入 .yaml / .yml 配置文件", isError: true)
+                    }
+                }
+            }
+        }
+        return accepted
+    }
+
+    private var yamlDropOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.22).ignoresSafeArea()
+            VStack(spacing: 10) {
+                Image(systemName: "doc.badge.plus")
+                    .font(.system(size: 34, weight: .semibold))
+                    .foregroundStyle(AccentPalette.color(for: store.settings.accent))
+                Text("松开以导入 Mihomo YAML 配置")
+                    .font(.headline)
+                    .foregroundStyle(GlassInk.primary(colorScheme))
+            }
+            .padding(.horizontal, 28)
+            .padding(.vertical, 22)
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18))
+        }
+        .allowsHitTesting(false)
     }
 
     private func sidebar(selection: Binding<AppTab?>) -> some View {

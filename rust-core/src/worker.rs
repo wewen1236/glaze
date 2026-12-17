@@ -85,6 +85,12 @@ pub enum Action {
     DelayGroup {
         group: String,
     },
+    DelayAndSelectFastest {
+        group: String,
+    },
+    SetWindowVisible {
+        visible: bool,
+    },
     CloseConnection {
         id: Option<String>,
     },
@@ -139,9 +145,28 @@ pub struct StateSnapshot {
     pub logs: String,
 }
 
+#[derive(Serialize)]
+struct DeltaSnapshot<'a> {
+    revisions: &'a Revisions,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    status: Option<&'a StatusSlice>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    telemetry: Option<&'a TelemetrySlice>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    settings: Option<&'a Settings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    proxies: Option<&'a BTreeMap<String, Proxy>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    connections: Option<&'a Vec<Connection>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rules: Option<&'a Vec<RuleItem>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    logs: Option<&'a str>,
+}
+
 pub struct EngineHandle {
     pub actions: Sender<Action>,
-    pub latest_json: Arc<Mutex<String>>,
+    pub shared_state: Arc<Mutex<StateSnapshot>>,
     pub join: Option<JoinHandle<()>>,
     pub _lock: std::fs::File,
 }
@@ -151,8 +176,9 @@ struct Worker {
     binary: PathBuf,
     sys_proxy: Arc<dyn SystemProxyBackend>,
     core: Option<Core>,
-    state: StateSnapshot,
-    latest_json: Arc<Mutex<String>>,
+    state: Arc<Mutex<StateSnapshot>>,
+    emitted: Revisions,
+    window_visible: bool,
     on_emit: Box<dyn Fn(&str) + Send>,
 }
 
@@ -182,9 +208,8 @@ pub fn launch(
         settings,
         ..StateSnapshot::default()
     };
-    let initial_json = serde_json::to_string(&initial).unwrap_or_else(|_| "{}".into());
-    let latest_json = Arc::new(Mutex::new(initial_json));
-    let shared_json = Arc::clone(&latest_json);
+    let shared_state = Arc::new(Mutex::new(initial));
+    let worker_state = Arc::clone(&shared_state);
 
     let join = std::thread::spawn(move || {
         let mut worker = Worker {
@@ -192,27 +217,34 @@ pub fn launch(
             binary,
             sys_proxy,
             core: None,
-            state: initial,
-            latest_json: shared_json,
+            state: worker_state,
+            emitted: Revisions::default(),
+            window_visible: true,
             on_emit,
         };
         if let Err(error) = worker.sys_proxy.restore(&worker.root) {
             worker.set_error(error);
         }
-        worker.state.status.services = worker.sys_proxy.services().unwrap_or_default();
-        worker.state.logs = core::logs(&worker.root).unwrap_or_default();
-        worker.state.revisions.status += 1;
-        worker.state.revisions.logs += 1;
-        worker.emit();
+        let services = worker.sys_proxy.services().unwrap_or_default();
+        let initial_logs = core::logs(&worker.root).unwrap_or_default();
+        let auto_start_ready = {
+            let mut st = worker.lock_state();
+            st.status.services = services;
+            st.logs = initial_logs;
+            st.revisions.status += 1;
+            st.revisions.logs += 1;
+            st.settings.auto_start && st.settings.active().is_some()
+        };
+        worker.emit_delta();
 
-        if worker.state.settings.auto_start && worker.state.settings.active().is_some() {
+        if auto_start_ready {
             if let Err(error) = worker.handle_action(Action::Start) {
                 worker.set_error(error);
             }
-            worker.emit();
+            worker.emit_delta();
         }
 
-        let mut next_poll = Instant::now() + Duration::from_millis(250);
+        let mut next_poll = Instant::now() + worker.poll_interval();
         let mut tick_count: u32 = 0;
 
         loop {
@@ -222,9 +254,12 @@ pub fn launch(
                     if let Err(error) = worker.stop() {
                         worker.set_error(error);
                     }
-                    worker.state.status.quitting = true;
-                    worker.state.revisions.status += 1;
-                    worker.emit();
+                    {
+                        let mut st = worker.lock_state();
+                        st.status.quitting = true;
+                        st.revisions.status += 1;
+                    }
+                    worker.emit_delta();
                     break;
                 }
                 Err(RecvTimeoutError::Disconnected) => {
@@ -232,13 +267,23 @@ pub fn launch(
                     break;
                 }
                 Ok(action) => {
-                    worker.state.status.notice.clear();
-                    worker.state.status.error = false;
+                    let clear_notice = !matches!(action, Action::SetWindowVisible { .. });
+                    if clear_notice {
+                        let mut st = worker.lock_state();
+                        if !st.status.notice.is_empty() || st.status.error {
+                            st.status.notice.clear();
+                            st.status.error = false;
+                            st.revisions.status += 1;
+                        }
+                    }
                     if let Err(error) = worker.handle_action(action) {
                         worker.set_error(error);
                     }
-                    worker.refresh_logs();
-                    worker.emit();
+                    if worker.window_visible {
+                        worker.refresh_logs();
+                    }
+                    worker.emit_delta();
+                    next_poll = Instant::now() + worker.poll_interval();
                 }
                 Err(RecvTimeoutError::Timeout) => {}
             }
@@ -246,7 +291,7 @@ pub fn launch(
             if Instant::now() >= next_poll {
                 tick_count = tick_count.wrapping_add(1);
                 let mut changed = false;
-                let poll_proxies = tick_count % 6 == 0;
+                let poll_proxies = worker.window_visible && (tick_count % 6 == 0);
                 let check_drift = tick_count % 20 == 0;
                 if let Err(error) = worker.poll(poll_proxies, check_drift) {
                     worker.set_error(error);
@@ -258,48 +303,92 @@ pub fn launch(
                     changed = true;
                 }
                 if changed {
-                    worker.emit();
+                    worker.emit_delta();
                 }
-                next_poll = Instant::now() + Duration::from_millis(250);
+                next_poll = Instant::now() + worker.poll_interval();
             }
         }
     });
 
     EngineHandle {
         actions,
-        latest_json,
+        shared_state,
         join: Some(join),
         _lock: lock,
     }
 }
 
 impl Worker {
-    fn emit(&self) {
-        if let Ok(json) = serde_json::to_string(&self.state) {
-            if let Ok(mut guard) = self.latest_json.lock() {
-                *guard = json.clone();
+    fn lock_state(&self) -> std::sync::MutexGuard<'_, StateSnapshot> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn poll_interval(&self) -> Duration {
+        if self.core.is_none() {
+            return Duration::from_millis(1000);
+        }
+        if self.window_visible {
+            Duration::from_millis(250)
+        } else {
+            let show_speed = self.lock_state().settings.show_menubar_speed;
+            if show_speed {
+                Duration::from_millis(1000)
+            } else {
+                Duration::from_millis(2000)
             }
+        }
+    }
+
+    fn emit_delta(&mut self) {
+        let prev = self.emitted.clone();
+        let emitted_pair = {
+            let st = self.lock_state();
+            let rev = &st.revisions;
+            if rev == &prev {
+                None
+            } else {
+                let delta = DeltaSnapshot {
+                    revisions: rev,
+                    status: (rev.status != prev.status).then_some(&st.status),
+                    telemetry: (rev.telemetry != prev.telemetry).then_some(&st.telemetry),
+                    settings: (rev.settings != prev.settings).then_some(&st.settings),
+                    proxies: (rev.proxies != prev.proxies).then_some(&st.proxies),
+                    connections: (rev.connections != prev.connections)
+                        .then_some(&st.connections),
+                    rules: (rev.rules != prev.rules).then_some(&st.rules),
+                    logs: (rev.logs != prev.logs).then_some(st.logs.as_str()),
+                };
+                serde_json::to_string(&delta).ok().map(|json| (rev.clone(), json))
+            }
+        };
+        if let Some((next_rev, json)) = emitted_pair {
+            self.emitted = next_rev;
             (self.on_emit)(&json);
         }
     }
 
     fn set_error(&mut self, error: anyhow::Error) {
-        self.state.status.notice = format!("{error:#}");
-        self.state.status.error = true;
-        self.state.revisions.status += 1;
+        let mut st = self.lock_state();
+        st.status.notice = format!("{error:#}");
+        st.status.error = true;
+        st.revisions.status += 1;
     }
 
     fn set_notice(&mut self, msg: impl Into<String>) {
-        self.state.status.notice = msg.into();
-        self.state.status.error = false;
-        self.state.revisions.status += 1;
+        let mut st = self.lock_state();
+        st.status.notice = msg.into();
+        st.status.error = false;
+        st.revisions.status += 1;
     }
 
     fn refresh_logs(&mut self) -> bool {
         let next = core::logs(&self.root).unwrap_or_default();
-        if next != self.state.logs {
-            self.state.logs = next;
-            self.state.revisions.logs += 1;
+        let mut st = self.lock_state();
+        if next != st.logs {
+            st.logs = next;
+            st.revisions.logs += 1;
             true
         } else {
             false
@@ -307,12 +396,13 @@ impl Worker {
     }
 
     fn change_settings(&mut self, update: impl FnOnce(&mut Settings)) -> Result<()> {
-        let mut next = self.state.settings.clone();
+        let mut next = self.lock_state().settings.clone();
         update(&mut next);
         next.save(&self.root)?;
-        if next != self.state.settings {
-            self.state.settings = next;
-            self.state.revisions.settings += 1;
+        let mut st = self.lock_state();
+        if next != st.settings {
+            st.settings = next;
+            st.revisions.settings += 1;
         }
         Ok(())
     }
@@ -341,12 +431,19 @@ impl Worker {
             connection_count: tick.connections.len(),
             sampled_epoch_ms: epoch_ms,
         };
-        self.state.telemetry = next_telemetry;
-        self.state.revisions.telemetry += 1;
+        let mut st = self.lock_state();
+        st.telemetry = next_telemetry;
+        st.revisions.telemetry += 1;
 
-        if self.state.connections != tick.connections {
-            self.state.connections = tick.connections;
-            self.state.revisions.connections += 1;
+        if self.window_visible {
+            if st.connections != tick.connections {
+                st.connections = tick.connections;
+                st.revisions.connections += 1;
+            }
+        } else if !st.connections.is_empty() {
+            st.connections.clear();
+            st.connections.shrink_to_fit();
+            st.revisions.connections += 1;
         }
     }
 
@@ -358,34 +455,38 @@ impl Worker {
             up_rate: live.up_rate,
             down_rate: live.down_rate,
         });
-        if self.state.proxies != live.proxies {
-            self.state.proxies = live.proxies;
-            self.state.revisions.proxies += 1;
+        let mut st = self.lock_state();
+        if st.proxies != live.proxies {
+            st.proxies = live.proxies;
+            st.revisions.proxies += 1;
         }
     }
 
     fn stop(&mut self) -> Result<()> {
         self.sys_proxy.restore(&self.root)?;
         self.core.take();
-        self.state.status.system_proxy = false;
-        self.state.status.running_version = None;
-        self.state.status.active_port = None;
-        self.state.status.drift_alert = None;
-        self.state.revisions.status += 1;
+        let mut st = self.lock_state();
+        st.status.system_proxy = false;
+        st.status.running_version = None;
+        st.status.active_port = None;
+        st.status.drift_alert = None;
+        st.revisions.status += 1;
 
-        self.state.telemetry = TelemetrySlice::default();
-        self.state.revisions.telemetry += 1;
-        if !self.state.proxies.is_empty() {
-            self.state.proxies.clear();
-            self.state.revisions.proxies += 1;
+        st.telemetry = TelemetrySlice::default();
+        st.revisions.telemetry += 1;
+        if !st.proxies.is_empty() {
+            st.proxies.clear();
+            st.revisions.proxies += 1;
         }
-        if !self.state.connections.is_empty() {
-            self.state.connections.clear();
-            self.state.revisions.connections += 1;
+        if !st.connections.is_empty() {
+            st.connections.clear();
+            st.connections.shrink_to_fit();
+            st.revisions.connections += 1;
         }
-        if !self.state.rules.is_empty() {
-            self.state.rules.clear();
-            self.state.revisions.rules += 1;
+        if !st.rules.is_empty() {
+            st.rules.clear();
+            st.rules.shrink_to_fit();
+            st.revisions.rules += 1;
         }
         Ok(())
     }
@@ -395,13 +496,14 @@ impl Worker {
             if core.exited()? {
                 self.core.take();
                 let _ = self.sys_proxy.restore(&self.root);
-                self.state.status.running_version = None;
-                self.state.status.active_port = None;
-                self.state.status.system_proxy = false;
-                self.state.status.drift_alert = Some("Mihomo 内核异常退出，系统代理已自动恢复".into());
-                self.state.revisions.status += 1;
-                self.state.telemetry = TelemetrySlice::default();
-                self.state.revisions.telemetry += 1;
+                let mut st = self.lock_state();
+                st.status.running_version = None;
+                st.status.active_port = None;
+                st.status.system_proxy = false;
+                st.status.drift_alert = Some("Mihomo 内核异常退出，系统代理已自动恢复".into());
+                st.revisions.status += 1;
+                st.telemetry = TelemetrySlice::default();
+                st.revisions.telemetry += 1;
                 bail!("Mihomo 已退出，请查看日志页");
             }
             let port = core.port;
@@ -413,27 +515,32 @@ impl Worker {
                 self.apply_traffic_tick(tick);
             }
 
-            if check_drift && self.state.status.system_proxy {
-                match self
-                    .sys_proxy
-                    .verify_enabled(&self.state.settings.service, port)
-                {
-                    Ok(true) => {
-                        if self.state.status.drift_alert.is_some() {
-                            self.state.status.drift_alert = None;
-                            self.state.revisions.status += 1;
+            if check_drift {
+                let (sys_enabled, service) = {
+                    let st = self.lock_state();
+                    (st.status.system_proxy, st.settings.service.clone())
+                };
+                if sys_enabled {
+                    match self.sys_proxy.verify_enabled(&service, port) {
+                        Ok(true) => {
+                            let mut st = self.lock_state();
+                            if st.status.drift_alert.is_some() {
+                                st.status.drift_alert = None;
+                                st.revisions.status += 1;
+                            }
                         }
-                    }
-                    Ok(false) => {
-                        let msg = "检测到 macOS 系统代理已被外部修改".to_string();
-                        if self.state.status.drift_alert.as_deref() != Some(msg.as_str()) {
-                            self.state.status.drift_alert = Some(msg.clone());
-                            self.state.status.notice = msg;
-                            self.state.status.error = true;
-                            self.state.revisions.status += 1;
+                        Ok(false) => {
+                            let msg = "检测到 macOS 系统代理已被外部修改".to_string();
+                            let mut st = self.lock_state();
+                            if st.status.drift_alert.as_deref() != Some(msg.as_str()) {
+                                st.status.drift_alert = Some(msg.clone());
+                                st.status.notice = msg;
+                                st.status.error = true;
+                                st.revisions.status += 1;
+                            }
                         }
+                        Err(_) => {}
                     }
-                    Err(_) => {}
                 }
             }
         }
@@ -444,7 +551,7 @@ impl Worker {
         match action {
             Action::Start => {
                 self.stopped()?;
-                let settings = self.state.settings.clone();
+                let settings = self.lock_state().settings.clone();
                 let profile = settings
                     .active()
                     .cloned()
@@ -452,16 +559,19 @@ impl Worker {
                 let mut core = Core::start(&self.binary, &self.root, &settings, &profile)?;
                 let live = core.poll()?;
                 let rules = core.rules().unwrap_or_default();
-                self.state.status.running_version = Some(core.version.clone());
-                self.state.status.active_port = Some(core.port);
-                self.state.status.drift_alert = None;
-                self.state.revisions.status += 1;
+                {
+                    let mut st = self.lock_state();
+                    st.status.running_version = Some(core.version.clone());
+                    st.status.active_port = Some(core.port);
+                    st.status.drift_alert = None;
+                    st.revisions.status += 1;
+                    if st.rules != rules {
+                        st.rules = rules;
+                        st.revisions.rules += 1;
+                    }
+                }
                 self.core = Some(core);
                 self.apply_snapshot(live);
-                if self.state.rules != rules {
-                    self.state.rules = rules;
-                    self.state.revisions.rules += 1;
-                }
             }
             Action::Stop => self.stop()?,
             Action::AddFile { path } => {
@@ -475,7 +585,7 @@ impl Worker {
             }
             Action::Refresh { id } => {
                 let p = self
-                    .state
+                    .lock_state()
                     .settings
                     .profiles
                     .iter()
@@ -506,7 +616,7 @@ impl Worker {
             }
             Action::Activate { id } => {
                 self.stopped()?;
-                if !self.state.settings.profiles.iter().any(|p| p.id == id) {
+                if !self.lock_state().settings.profiles.iter().any(|p| p.id == id) {
                     bail!("找不到此配置");
                 }
                 self.change_settings(|settings| settings.active = Some(id))?;
@@ -526,7 +636,7 @@ impl Worker {
             }
             Action::RenameProfile { id, name } => {
                 let valid = Profile::validate_name(&name)?;
-                if !self.state.settings.profiles.iter().any(|p| p.id == id) {
+                if !self.lock_state().settings.profiles.iter().any(|p| p.id == id) {
                     bail!("找不到此配置");
                 }
                 self.change_settings(|settings| {
@@ -538,7 +648,7 @@ impl Worker {
             }
             Action::UpdateProfileYaml { id, yaml } => {
                 Profile::validate_yaml(&yaml)?;
-                if !self.state.settings.profiles.iter().any(|p| p.id == id) {
+                if !self.lock_state().settings.profiles.iter().any(|p| p.id == id) {
                     bail!("找不到此配置");
                 }
                 self.change_settings(|settings| {
@@ -553,7 +663,7 @@ impl Worker {
                 });
             }
             Action::Mode { mode } => {
-                let previous = self.state.settings.mode;
+                let previous = self.lock_state().settings.mode;
                 if previous == mode {
                     return Ok(());
                 }
@@ -579,7 +689,7 @@ impl Worker {
                 self.set_notice(format!("本地端口已保存为 {port}"));
             }
             Action::Service { service } => {
-                if self.state.status.system_proxy {
+                if self.lock_state().status.system_proxy {
                     bail!("请先关闭系统代理");
                 }
                 self.change_settings(|settings| settings.service = service)?;
@@ -587,14 +697,15 @@ impl Worker {
             Action::SystemProxy { enabled } => {
                 if enabled {
                     let port = self.core()?.port;
-                    self.sys_proxy
-                        .enable(&self.root, &self.state.settings.service, port)?;
+                    let service = self.lock_state().settings.service.clone();
+                    self.sys_proxy.enable(&self.root, &service, port)?;
                 } else {
                     self.sys_proxy.restore(&self.root)?;
                 }
-                self.state.status.system_proxy = enabled;
-                self.state.status.drift_alert = None;
-                self.state.revisions.status += 1;
+                let mut st = self.lock_state();
+                st.status.system_proxy = enabled;
+                st.status.drift_alert = None;
+                st.revisions.status += 1;
             }
             Action::UpdatePreferences {
                 log_level,
@@ -728,14 +839,17 @@ impl Worker {
             }
             Action::Select { group, name } => {
                 self.core()?.select(&group, &name)?;
-                if let Some(proxy) = self.state.proxies.get_mut(&group) {
+                let mut st = self.lock_state();
+                if let Some(proxy) = st.proxies.get_mut(&group) {
                     proxy.now = name;
-                    self.state.revisions.proxies += 1;
+                    st.revisions.proxies += 1;
                 }
             }
             Action::Delay { name } => {
-                let url = self.state.settings.delay_url.clone();
-                let timeout = self.state.settings.delay_timeout_ms;
+                let (url, timeout) = {
+                    let st = self.lock_state();
+                    (st.settings.delay_url.clone(), st.settings.delay_timeout_ms)
+                };
                 let delay = self
                     .core()?
                     .delay(&name, &url, timeout)
@@ -748,9 +862,11 @@ impl Worker {
                 self.set_notice(format!("{name}  ·  {delay} ms"));
             }
             Action::DelayGroup { group } => {
-                let url = self.state.settings.delay_url.clone();
-                let timeout = self.state.settings.delay_timeout_ms;
-                let count = self
+                let (url, timeout) = {
+                    let st = self.lock_state();
+                    (st.settings.delay_url.clone(), st.settings.delay_timeout_ms)
+                };
+                let delays = self
                     .core()?
                     .group_delay(&group, &url, timeout)
                     .context("策略组测速失败")?;
@@ -759,7 +875,56 @@ impl Worker {
                         self.apply_snapshot(live);
                     }
                 }
-                self.set_notice(format!("{group} 测速完成（{count} 个节点）"));
+                self.set_notice(format!("{group} 测速完成（{} 个节点）", delays.len()));
+            }
+            Action::DelayAndSelectFastest { group } => {
+                let (url, timeout) = {
+                    let st = self.lock_state();
+                    (st.settings.delay_url.clone(), st.settings.delay_timeout_ms)
+                };
+                let delays = self
+                    .core()?
+                    .group_delay(&group, &url, timeout)
+                    .context("策略组测速失败")?;
+                let best = delays
+                    .iter()
+                    .filter(|(name, ms)| **ms > 0 && name.as_str() != "DIRECT" && name.as_str() != "REJECT")
+                    .min_by_key(|(_, ms)| **ms)
+                    .or_else(|| delays.iter().filter(|(_, ms)| **ms > 0).min_by_key(|(_, ms)| **ms));
+                if let Some((fastest_name, fastest_ms)) = best {
+                    self.core()?.select(&group, fastest_name)?;
+                    if let Some(core) = &mut self.core {
+                        if let Ok(live) = core.poll() {
+                            self.apply_snapshot(live);
+                        }
+                    }
+                    self.set_notice(format!("已选最快节点：{fastest_name}（{fastest_ms} ms）"));
+                } else {
+                    if let Some(core) = &mut self.core {
+                        if let Ok(live) = core.poll() {
+                            self.apply_snapshot(live);
+                        }
+                    }
+                    bail!("{group} 暂无可用节点（全部超时）");
+                }
+            }
+            Action::SetWindowVisible { visible } => {
+                self.window_visible = visible;
+                if visible {
+                    if let Some(core) = &mut self.core {
+                        if let Ok(live) = core.poll() {
+                            self.apply_snapshot(live);
+                        }
+                    }
+                    self.refresh_logs();
+                } else {
+                    let mut st = self.lock_state();
+                    if !st.connections.is_empty() {
+                        st.connections.clear();
+                        st.connections.shrink_to_fit();
+                        st.revisions.connections += 1;
+                    }
+                }
             }
             Action::CloseConnection { id } => {
                 self.core()?.close(id.as_deref())?;
@@ -770,9 +935,10 @@ impl Worker {
                 }
             }
             Action::ClearNotice => {
-                self.state.status.notice.clear();
-                self.state.status.error = false;
-                self.state.revisions.status += 1;
+                let mut st = self.lock_state();
+                st.status.notice.clear();
+                st.status.error = false;
+                st.revisions.status += 1;
             }
             Action::Quit => unreachable!(),
         }
