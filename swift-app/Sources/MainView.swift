@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct MainView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.colorScheme) private var colorScheme
+    @Namespace private var modeNS
     @ViewState private var isDropTargeted: Bool = false
 
     var body: some View {
@@ -26,19 +27,21 @@ struct MainView: View {
                             ))
                             .navigationSplitViewColumnWidth(min: 196, ideal: 214, max: 240)
                         } detail: {
-                            VStack(spacing: 0) {
-                                pageHeader
-                                detailContent
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            }
-                            .navigationTitle("")
-                            .background(Color.clear)
-                            .toolbar {
-                                // Native macOS 26 single-layer Liquid Glass capsule matching the sidebar toggle button
-                                ToolbarItem(placement: .principal) {
-                                    modeSegmentedPicker
+                            detailContent
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .navigationTitle("")
+                                .background(Color.clear)
+                                .toolbar {
+                                    ToolbarItem(placement: .navigation) {
+                                        pageTitleCapsule
+                                    }
+                                    .sharedBackgroundVisibility(.hidden)
+
+                                    ToolbarItem(placement: .principal) {
+                                        modeGlassCapsule
+                                    }
+                                    .sharedBackgroundVisibility(.hidden)
                                 }
-                            }
                         }
                         .scrollContentBackground(.hidden)
                     }
@@ -159,39 +162,51 @@ struct MainView: View {
         }
     }
 
-    private var pageHeader: some View {
-        HStack(spacing: 10) {
+    private var pageTitleCapsule: some View {
+        HStack(spacing: 6) {
+            Image(systemName: store.selectedTab.symbol)
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(AccentPalette.color(for: store.settings.accent))
             Text(store.selectedTab.title)
-                .font(.title2.weight(.bold))
+                .font(.callout.weight(.semibold))
                 .foregroundStyle(GlassInk.primary(colorScheme))
-                .shadow(
-                    color: colorScheme == .dark ? Color.black.opacity(0.35) : Color.white.opacity(0.45),
-                    radius: 2,
-                    y: 1
-                )
-                .accessibilityIdentifier("page-header-title")
-            Spacer()
         }
-        .padding(.horizontal, 22)
-        .padding(.top, 8)
-        .padding(.bottom, 4)
+        .padding(.horizontal, 14)
+        .frame(height: 32)
+        .glassEffect(.regular, in: .capsule)
+        .accessibilityIdentifier("page-header-title")
     }
 
-    private var modeSegmentedPicker: some View {
-        Picker(
-            "路由模式",
-            selection: Binding(
-                get: { store.settings.mode },
-                set: { store.setMode($0) }
-            )
-        ) {
-            Text("规则").tag("rule").accessibilityIdentifier("mode-rule")
-            Text("全局").tag("global").accessibilityIdentifier("mode-global")
-            Text("直连").tag("direct").accessibilityIdentifier("mode-direct")
+    private var modeGlassCapsule: some View {
+        let modes: [(String, String)] = [("rule", "规则"), ("global", "全局"), ("direct", "直连")]
+        return HStack(spacing: 2) {
+            ForEach(modes, id: \.0) { key, label in
+                let selected = store.settings.mode == key
+                Button {
+                    store.setMode(key)
+                } label: {
+                    Text(label)
+                        .font(.callout.weight(selected ? .semibold : .medium))
+                        .foregroundStyle(selected ? GlassInk.primary(colorScheme) : GlassInk.secondary(colorScheme))
+                        .padding(.horizontal, 14)
+                        .frame(height: 26)
+                        .background {
+                            if selected {
+                                Capsule()
+                                    .fill(colorScheme == .dark ? Color.white.opacity(0.18) : Color.black.opacity(0.10))
+                                    .matchedGeometryEffect(id: "mode-pill", in: modeNS)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("mode-\(key)")
+            }
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .frame(width: 210)
+        .padding(.horizontal, 3)
+        .frame(height: 32)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .animation(.snappy(duration: 0.2), value: store.settings.mode)
         .accessibilityIdentifier("mode-picker")
     }
 

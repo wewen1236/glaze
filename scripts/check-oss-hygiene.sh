@@ -25,24 +25,26 @@ else
   echo "OK: Zero private/personal references or hardcoded /Users/... paths."
 fi
 
-# 2. Verify macOS 26 toolbar single-layer capsule invariant:
-#    - Keep ToolbarItem's native Liquid Glass shared platter (do NOT hide it on a bare Picker -> 0 layers)
-#    - Do NOT nest custom .glassEffect(...) inside .toolbar { ... } (-> 2 layers double ring)
+# 2. Verify macOS 26 toolbar single-layer Liquid Glass capsule invariant:
+#    - Custom .glassEffect(...) capsules inside ToolbarItem MUST pair with .sharedBackgroundVisibility(.hidden)
+#      so the outer system toolbar platter never double-wraps the inner capsule.
 if python3 - swift-app/Sources/MainView.swift <<'PY'
 import re, sys
 src = open(sys.argv[1], encoding="utf-8").read()
-m = re.search(r'\.toolbar\s*\{(.*?)\n\s*\}', src, re.S)
+m = re.search(r'\.toolbar\s*\{(.*?)\n\s{32}\}', src, re.S)
 if not m:
     print("FAIL: .toolbar block not found in MainView.swift", file=sys.stderr)
     sys.exit(1)
 block = m.group(1)
-if ".glassEffect(" in block or "pageTitleGlassCapsule" in src:
-    print("FAIL: nested .glassEffect or legacy title capsule detected in MainView.swift toolbar", file=sys.stderr)
+items = len(re.findall(r'ToolbarItem\s*\(', block))
+hidden = len(re.findall(r'\.sharedBackgroundVisibility\(\.hidden\)', block))
+if items == 0 or items != hidden:
+    print(f"FAIL: ToolbarItem count ({items}) != .sharedBackgroundVisibility(.hidden) count ({hidden})", file=sys.stderr)
     sys.exit(1)
-if "sharedBackgroundVisibility(.hidden)" in block and ".glassEffect(" not in block:
-    print("FAIL: bare Picker with .sharedBackgroundVisibility(.hidden) loses single-layer Liquid Glass capsule", file=sys.stderr)
+if ".glassEffect(.regular" not in src:
+    print("FAIL: single-layer .glassEffect capsule missing in MainView.swift", file=sys.stderr)
     sys.exit(1)
-print("OK: Toolbar single-layer native Liquid Glass capsule invariant verified.")
+print(f"OK: Toolbar single-layer Liquid Glass capsule invariant verified ({items} items, zero outer platter overlap).")
 PY
 then
   :

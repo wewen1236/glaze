@@ -40,9 +40,7 @@ struct OverviewView: View {
                     .frame(minHeight: 230, maxHeight: .infinity)
                     quickControlsRow
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 10)
-                .padding(.bottom, 20)
+                .padding(20)
                 .frame(minHeight: geo.size.height, alignment: .top)
             }
         }
