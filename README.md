@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>面向 Apple Silicon macOS 26 (Tahoe) 的极简、极低内存原生代理客户端</strong><br/>
-  Rust C-ABI 增量引擎（实测堆内存 ~10 KiB） × 原生 SwiftUI Liquid Glass 壳 × Mihomo 数据面
+  Rust C-ABI 增量引擎（实测堆内存 < 0.25 MiB） × 原生 SwiftUI Liquid Glass 壳 × Mihomo 数据面
 </p>
 
 <p align="center">
@@ -14,7 +14,7 @@
     <img src="https://img.shields.io/github/v/release/wewen1236/glaze?style=flat-square&color=0A73F0&label=Release" alt="Latest Release" />
   </a>
   <img src="https://img.shields.io/badge/macOS-26.0%2B%20Apple%20Silicon-05A3B8?style=flat-square" alt="macOS 26+ Apple Silicon" />
-  <img src="https://img.shields.io/badge/Rust%20Core-~10%20KiB%20Heap-111827?style=flat-square" alt="Rust Core 10 KiB Heap" />
+  <img src="https://img.shields.io/badge/Rust%20Core-%3C0.25%20MiB%20Heap-111827?style=flat-square" alt="Rust Core <0.25 MiB Heap" />
   <img src="https://img.shields.io/badge/SwiftUI-6.4%20Liquid%20Glass-3B82F6?style=flat-square" alt="SwiftUI Liquid Glass" />
 </p>
 
@@ -54,11 +54,13 @@
 - **macOS 26 原生 Liquid Glass 与 Apple Music 级舒展排版**
   - 原生 `NavigationSplitView` 侧边栏、严格单层 `.glassEffect()` 标题与「规则 / 全局 / 直连」模式胶囊（零双层套娃）、配套极简双菱叠窗菜单栏模板图标。
   - 参考 Apple Music macOS 设计的语义字阶体系（主指标 22pt Bold、卡片标题 15.5pt、侧边栏 14pt、正文 13.5pt、辅助信息 12.5pt），所有实时速率、延迟与计数严格启用等宽数字（`.monospacedDigit()`）。
-  - **1 秒沉稳速率读数 + 60fps 利落折线图**：下载（冰川蓝）与上传（极光青）速率按 1 秒窗口平滑均值配合 Apple 原生 `.contentTransition(.numericText)` 柔和过渡，附带 12% 单位迟滞防闪烁；下方流量图保持 60fps 平滑推进、0.28s 三次缓出与逐段峰顶垂直渐变。
+  - **1 秒沉稳速率读数 + 利落折线图**：下载（冰川蓝）与上传（极光青）速率按 1 秒窗口平滑均值配合 Apple 原生 `.contentTransition(.numericText)` 柔和过渡，附带 12% 单位迟滞防闪烁；下方流量图采用单次闭环多边形渐变填充、30fps 平滑推进与 0.28s 三次缓出，兼顾丝滑观感与极低内存开销。
 - **极致低内存架构（突出 Rust 核心优势）**
-  - Rust 静态库通过 **按切片增量 FFI 协议** 驱动 SwiftUI（250ms 高频遥测帧 `< 512 B`，绝不重复序列化 `rules` / `logs` / `settings`），`GlobalAlloc` 单测探针实测引擎增量堆内存仅 **10.2 KiB（~0.01 MB）**。
-  - 默认纯系统底色极省内存模式（前台 `footprint` 脏内存 **44 MB**，零多余 `IOSurface` 显存），同时可在设置页按需开启 5 款弥散渐变预设或本地自定义壁纸（ImageIO 下采样 + 亮度自适应遮罩 + 实时模糊玻璃卡片）。
-  - 关窗退居菜单栏时自动卸下主窗口视图树、回收壁纸缓存、冻结 60fps 动画并将轮询降至低频。
+  - Rust 静态库通过 **按切片增量 FFI 协议** 驱动 SwiftUI（500ms 高频遥测帧 `< 512 B`，绝不重复序列化 `rules` / `logs` / `settings`），`GlobalAlloc` 单测探针实测引擎堆内存 `< 0.22 MiB`（远低于 1 MiB 预算）。
+  - 默认纯系统底色极省内存模式（前台 `footprint` 物理脏内存 **44.3 MB**），同时可在设置页按需开启 5 款弥散渐变预设或本地自定义壁纸（ImageIO 下采样 + 亮度自适应遮罩 + 实时模糊玻璃卡片，前台约 **53 MB**）。
+  - 通过原生 `NSWindow` 生命周期直连监测，关窗退居菜单栏时立即冻结动画、将后台轮询降至 3 秒低频，并主动释放壁纸图形缓存（实测 `IOSurface` 下降 95%，关窗后降至 **48 MB**）。
+- **独立住宅 IP 出口快速切换（通用 SOCKS5 / HTTP）**
+  - 在 **「设置」** 页集中配置独立的 SOCKS5 / HTTP 静态住宅出口信息（服务器、端口、认证凭据，仅以 `0600` 权限保存在本机数据目录），支持在 **「概览」** 页和 **菜单栏面板** 中一键热切换开关，随时在规则代理与独立住宅出口之间无缝切换。
 - **纯用户态零提权 & 安全隔离**
   - 独立私有数据目录 `~/Library/Application Support/Glaze`（权限 `0700`），配合 `app.lock` 单实例排他锁与 `system-proxy-restore.json` 崩溃自动回滚机制。
   - 专注 HTTP / SOCKS5 本地混合监听与 macOS `networksetup` 系统代理，**无需 sudo / root 提权**，不安装后台特权守护进程。
@@ -69,7 +71,7 @@
 
 ### 第一步：下载与安装
 
-1. 前往 [GitHub Releases](https://github.com/wewen1236/glaze/releases/latest) 下载 `Glaze-v0.1.0-arm64.zip`。
+1. 前往 [GitHub Releases](https://github.com/wewen1236/glaze/releases/latest) 下载最新版 `Glaze-v0.1.1-arm64.zip`。
 2. 解压后将 **`Glaze.app`** 拖入 `/Applications`（应用程序）目录。
 3. 由于本开源版本使用 Ad-hoc 本地签名（未经 Apple 付费公证），**首次打开**如系统提示“无法验证开发者”或“已损坏”，请在终端执行一次以下命令解除隔离属性后即可正常打开：
 
@@ -95,7 +97,8 @@ open /Applications/Glaze.app
 1. 回到 **「概览」** 页（`⌘1`），点击右上角 **「启动代理」**（或直接按快捷键 **`⌘R`**）。
 2. 状态变为 **「代理运行中」** 后，你可以按需选择以下两种接管方式（可同时使用）：
    - **让浏览器与系统应用走代理**：打开概览页左下角 **「系统代理」** 开关（或按 **`⌘⇧S`**），自动接管当前网络服务（默认 `Wi-Fi`），退出或崩溃重启时自动恢复原系统代理配置。
-   - **让终端（Terminal / Git / curl / Homebrew）走代理**：点击概览页右下角 **「终端代理」** 卡片里的 **「复制命令」**，在终端粘贴执行即可：
+   - **一键切换独立住宅 IP 出口**：先在 **「设置」** 页（`⌘,`）配置你的独立 SOCKS5 / HTTP 静态出口参数，随后可在概览页右下角卡片或菜单栏面板中一键启停。
+   - **让终端（Terminal / Git / curl / Homebrew）走代理**：点击概览页顶部状态栏的 **「终端命令」** 按钮一键复制环境变量，在终端粘贴执行即可：
      ```bash
      export https_proxy=http://127.0.0.1:17890 http_proxy=http://127.0.0.1:17890 all_proxy=socks5://127.0.0.1:17890
      ```
@@ -131,9 +134,10 @@ open /Applications/Glaze.app
 
 | 测量项 | 实测结果 | 测量方式 |
 | :--- | ---: | :--- |
-| **Rust 引擎核心（`glaze_core`）堆内存** | **10.2 KiB 增量 / 27.6 KiB 总活跃堆** | `GlobalAlloc` 单元测试探针 |
-| **250ms 高频遥测 FFI 帧体积** | **< 512 B** | 增量切片 JSON 断言测试 |
-| **默认开窗前台物理脏内存（`none` 模式）** | **44 MB**（`IOSurface` 0 B） | macOS 原生 `footprint --pid` |
+| **Rust 引擎核心（`glaze_core`）堆内存** | **~147 KiB 增量 / ~216 KiB 总活跃堆**（`< 1 MiB`） | `GlobalAlloc` 单元测试探针 |
+| **高频遥测 FFI 帧体积** | **< 512 B**（前台 500ms / 关窗 3s） | 增量切片 JSON 断言测试 |
+| **默认前台物理脏内存（系统底色）** | **44.3 MB**（峰值 **44.9 MB**） | macOS 原生 `footprint --pid` |
+| **开启自定义壁纸（前台 → 关窗退居菜单栏）** | **53 MB → 48 MB**（`IOSurface` 下降 95%） | macOS 原生 `footprint --pid` |
 | **Mihomo 数据面子进程（上游 Go 二进制）** | **~40 MB** | 独立进程，随代理启停 |
 
 ---

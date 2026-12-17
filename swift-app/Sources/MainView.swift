@@ -180,37 +180,50 @@ struct MainView: View {
         .accessibilityIdentifier("page-header-title")
     }
 
+    @ViewBuilder
     private var modeGlassCapsule: some View {
-        let modes: [(String, String)] = [("rule", "规则"), ("global", "全局"), ("direct", "直连")]
-        return HStack(spacing: 2) {
-            ForEach(modes, id: \.0) { key, label in
-                let selected = store.settings.mode == key
-                Button {
-                    store.setMode(key)
-                } label: {
-                    Text(label)
-                        .font(selected ? GlazeType.toolbarLabel : GlazeType.toolbarInactive)
-                        .foregroundStyle(selected ? GlassInk.primary(colorScheme) : GlassInk.secondary(colorScheme))
-                        .padding(.horizontal, 15)
-                        .frame(height: 28)
-                        .background {
-                            if selected {
-                                Capsule()
-                                    .fill(colorScheme == .dark ? Color.white.opacity(0.18) : Color.black.opacity(0.10))
-                                    .matchedGeometryEffect(id: "mode-pill", in: modeNS)
-                            }
-                        }
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("mode-\(key)")
+        if store.status.exit_proxy_enabled {
+            HStack(spacing: 7) {
+                Circle().fill(Color.green).frame(width: 7, height: 7)
+                Text("住宅 IP 出口已接管")
+                    .font(GlazeType.toolbarLabel)
+                    .foregroundStyle(GlassInk.primary(colorScheme))
             }
+            .padding(.horizontal, 15)
+            .frame(height: 34)
+            .glassEffect(.regular, in: .capsule)
+        } else {
+            let modes: [(String, String)] = [("rule", "规则"), ("global", "全局"), ("direct", "直连")]
+            HStack(spacing: 2) {
+                ForEach(modes, id: \.0) { key, label in
+                    let selected = store.settings.mode == key
+                    Button {
+                        store.setMode(key)
+                    } label: {
+                        Text(label)
+                            .font(selected ? GlazeType.toolbarLabel : GlazeType.toolbarInactive)
+                            .foregroundStyle(selected ? GlassInk.primary(colorScheme) : GlassInk.secondary(colorScheme))
+                            .padding(.horizontal, 15)
+                            .frame(height: 28)
+                            .background {
+                                if selected {
+                                    Capsule()
+                                        .fill(colorScheme == .dark ? Color.white.opacity(0.18) : Color.black.opacity(0.10))
+                                        .matchedGeometryEffect(id: "mode-pill", in: modeNS)
+                                }
+                            }
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("mode-\(key)")
+                }
+            }
+            .padding(.horizontal, 3)
+            .frame(height: 34)
+            .glassEffect(.regular.interactive(), in: .capsule)
+            .animation(.snappy(duration: 0.2), value: store.settings.mode)
+            .accessibilityIdentifier("mode-picker")
         }
-        .padding(.horizontal, 3)
-        .frame(height: 34)
-        .glassEffect(.regular.interactive(), in: .capsule)
-        .animation(.snappy(duration: 0.2), value: store.settings.mode)
-        .accessibilityIdentifier("mode-picker")
     }
 
     @ViewBuilder

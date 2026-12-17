@@ -1,4 +1,4 @@
-use crate::config::{self, Mode, Profile, Settings};
+use crate::config::{self, ExitProtocol, Mode, Profile, Settings};
 use crate::core::{self, Connection, Core, Proxy, RuleItem, Snapshot};
 use crate::system_proxy::SystemProxyBackend;
 use anyhow::{bail, Context, Result};
@@ -30,6 +30,18 @@ pub enum Action {
         host: String,
         port: u16,
         password: String,
+    },
+    SaveExitProxy {
+        name: String,
+        protocol: ExitProtocol,
+        host: String,
+        port: u16,
+        username: String,
+        password: String,
+    },
+    ClearExitProxy,
+    ToggleExitProxy {
+        enabled: bool,
     },
     Activate {
         id: String,
@@ -123,6 +135,8 @@ pub struct TelemetrySlice {
 pub struct StatusSlice {
     pub running_version: Option<String>,
     pub active_port: Option<u16>,
+    pub exit_proxy_name: Option<String>,
+    pub exit_proxy_enabled: bool,
     pub system_proxy: bool,
     pub services: Vec<String>,
     pub data_dir: String,
@@ -227,9 +241,17 @@ pub fn launch(
         }
         let services = worker.sys_proxy.services().unwrap_or_default();
         let initial_logs = core::logs(&worker.root).unwrap_or_default();
+        let exit_name = match Profile::load_exit_proxy(&worker.root) {
+            Ok(p) => p.map(|x| x.name),
+            Err(error) => {
+                worker.set_error(error);
+                None
+            }
+        };
         let auto_start_ready = {
             let mut st = worker.lock_state();
             st.status.services = services;
+            st.status.exit_proxy_name = exit_name;
             st.logs = initial_logs;
             st.revisions.status += 1;
             st.revisions.logs += 1;
@@ -330,13 +352,13 @@ impl Worker {
             return Duration::from_millis(1000);
         }
         if self.window_visible {
-            Duration::from_millis(250)
+            Duration::from_millis(500)
         } else {
             let show_speed = self.lock_state().settings.show_menubar_speed;
             if show_speed {
                 Duration::from_millis(1000)
             } else {
-                Duration::from_millis(2000)
+                Duration::from_millis(3000)
             }
         }
     }
@@ -469,6 +491,7 @@ impl Worker {
         st.status.system_proxy = false;
         st.status.running_version = None;
         st.status.active_port = None;
+        st.status.exit_proxy_enabled = false;
         st.status.drift_alert = None;
         st.revisions.status += 1;
 
@@ -500,6 +523,7 @@ impl Worker {
                 st.status.running_version = None;
                 st.status.active_port = None;
                 st.status.system_proxy = false;
+                st.status.exit_proxy_enabled = false;
                 st.status.drift_alert = Some("Mihomo 内核异常退出，系统代理已自动恢复".into());
                 st.revisions.status += 1;
                 st.telemetry = TelemetrySlice::default();
@@ -544,6 +568,43 @@ impl Worker {
                 }
             }
         }
+        Ok(())
+    }
+
+    fn switch_exit_proxy(&mut self, enabled: bool) -> Result<()> {
+        if self.lock_state().status.exit_proxy_enabled == enabled {
+            return Ok(());
+        }
+        self.core()?;
+        let mut settings = self.lock_state().settings.clone();
+        let exit_profile;
+        let profile = if enabled {
+            settings.mode = Mode::Rule;
+            exit_profile = Profile::load_exit_proxy(&self.root)?.context("请先在「设置」页配置住宅 IP 出口")?;
+            &exit_profile
+        } else {
+            settings.active().context("请先选用常规代理配置")?
+        };
+        let mut next = Core::start(&self.binary, &self.root, &settings, profile)?;
+        let live = next.poll()?;
+        let rules = next.rules().unwrap_or_default();
+        if self.lock_state().status.system_proxy {
+            self.sys_proxy.switch_port(&self.root, next.port)?;
+        }
+        {
+            let mut st = self.lock_state();
+            st.status.running_version = Some(next.version.clone());
+            st.status.active_port = Some(next.port);
+            st.status.exit_proxy_enabled = enabled;
+            st.status.drift_alert = None;
+            st.revisions.status += 1;
+            if st.rules != rules {
+                st.rules = rules;
+                st.revisions.rules += 1;
+            }
+        }
+        self.core = Some(next);
+        self.apply_snapshot(live);
         Ok(())
     }
 
@@ -614,6 +675,41 @@ impl Worker {
                 let profile = config::ss_profile(&name, &host, port, &password)?;
                 self.add_profile(profile)?;
             }
+            Action::SaveExitProxy {
+                name,
+                protocol,
+                host,
+                port,
+                username,
+                password,
+            } => {
+                if self.lock_state().status.exit_proxy_enabled {
+                    bail!("请先关闭住宅 IP 出口再修改配置");
+                }
+                let profile = config::exit_proxy_profile(
+                    &name, protocol, &host, port, &username, &password,
+                )?;
+                profile.save_exit_proxy(&self.root)?;
+                {
+                    let mut st = self.lock_state();
+                    st.status.exit_proxy_name = Some(profile.name);
+                    st.revisions.status += 1;
+                }
+                self.set_notice("住宅 IP 出口配置已保存");
+            }
+            Action::ClearExitProxy => {
+                if self.lock_state().status.exit_proxy_enabled {
+                    bail!("请先关闭住宅 IP 出口再清除配置");
+                }
+                Profile::clear_exit_proxy(&self.root)?;
+                {
+                    let mut st = self.lock_state();
+                    st.status.exit_proxy_name = None;
+                    st.revisions.status += 1;
+                }
+                self.set_notice("已清除住宅 IP 出口配置");
+            }
+            Action::ToggleExitProxy { enabled } => self.switch_exit_proxy(enabled)?,
             Action::Activate { id } => {
                 self.stopped()?;
                 if !self.lock_state().settings.profiles.iter().any(|p| p.id == id) {
@@ -663,6 +759,9 @@ impl Worker {
                 });
             }
             Action::Mode { mode } => {
+                if self.lock_state().status.exit_proxy_enabled {
+                    bail!("请先关闭住宅 IP 出口再切换代理模式");
+                }
                 let previous = self.lock_state().settings.mode;
                 if previous == mode {
                     return Ok(());

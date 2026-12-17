@@ -8,6 +8,7 @@ struct SettingsView: View {
     @ViewState private var portDraft: String = ""
     @ViewState private var delayUrlDraft: String = ""
     @ViewState private var delayTimeoutDraft: String = ""
+    @ViewState private var showExitProxySheet: Bool = false
 
     private let accents: [(key: String, name: String, color: Color)] = [
         ("blue", "冰川蓝", .blue),
@@ -288,6 +289,24 @@ struct SettingsView: View {
                     }
                 }
                 .disabled(store.status.system_proxy)
+
+                LabeledContent("住宅 IP 出口（独立 SOCKS5 / HTTP）") {
+                    HStack(spacing: 8) {
+                        Text(store.status.exit_proxy_name ?? "未配置")
+                            .font(GlazeType.secondary)
+                            .foregroundStyle(.secondary)
+                        Button(store.status.exit_proxy_name != nil ? "编辑 / 更换" : "配置住宅 IP") {
+                            showExitProxySheet = true
+                        }
+                        .disabled(store.status.exit_proxy_enabled)
+                        if store.status.exit_proxy_name != nil {
+                            Button("清除", role: .destructive) {
+                                store.clearExitProxy()
+                            }
+                            .disabled(store.status.exit_proxy_enabled)
+                        }
+                    }
+                }
             }
 
             Section("诊断与日志") {
@@ -354,8 +373,23 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
-        .onAppear { syncDrafts() }
+        .onAppear {
+            syncDrafts()
+            if store.pendingExitProxySheet {
+                store.pendingExitProxySheet = false
+                showExitProxySheet = true
+            }
+        }
+        .onChange(of: store.pendingExitProxySheet) { _, pending in
+            if pending {
+                store.pendingExitProxySheet = false
+                showExitProxySheet = true
+            }
+        }
         .onChange(of: store.settings) { _, _ in syncDrafts() }
+        .sheet(isPresented: $showExitProxySheet) {
+            ExitProxySettingsSheet()
+        }
     }
 
     private func syncDrafts() {
@@ -372,5 +406,76 @@ struct SettingsView: View {
         if panel.runModal() == .OK, let url = panel.url {
             store.setBackgroundImage(url.path)
         }
+    }
+}
+
+private struct ExitProxySettingsSheet: View {
+    @Environment(AppStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @ViewState private var name = ""
+    @ViewState private var proto = "socks5"
+    @ViewState private var host = ""
+    @ViewState private var port = "1080"
+    @ViewState private var username = ""
+    @ViewState private var password = ""
+    @ViewState private var showPassword = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("配置住宅 IP 出口").font(GlazeType.sheetTitle)
+            Form {
+                TextField("名称", text: $name, prompt: Text("例如 静态住宅出口"))
+                Picker("协议", selection: $proto) {
+                    Text("SOCKS5").tag("socks5")
+                    Text("HTTP").tag("http")
+                    Text("HTTPS").tag("https")
+                }
+                TextField("服务器", text: $host, prompt: Text("域名或 IP 地址"))
+                TextField("端口", text: $port, prompt: Text("1080"))
+                TextField("用户名", text: $username, prompt: Text("无认证时留空"))
+                LabeledContent("密码") {
+                    HStack(spacing: 6) {
+                        if showPassword {
+                            TextField("无认证时留空", text: $password)
+                        } else {
+                            SecureField("无认证时留空", text: $password)
+                        }
+                        Button {
+                            showPassword.toggle()
+                        } label: {
+                            Image(systemName: showPassword ? "eye.slash" : "eye")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            HStack {
+                Spacer()
+                Button("取消") { dismiss() }
+                Button("保存出口配置") {
+                    if let p = UInt16(port) {
+                        store.saveExitProxy(
+                            name: name,
+                            protocol: proto,
+                            host: host,
+                            port: p,
+                            username: username,
+                            password: password
+                        )
+                        dismiss()
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(
+                    UInt16(port) == nil
+                        || host.trimmingCharacters(in: .whitespaces).isEmpty
+                        || name.trimmingCharacters(in: .whitespaces).isEmpty
+                )
+            }
+        }
+        .padding(20)
+        .frame(width: 460)
     }
 }

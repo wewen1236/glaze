@@ -41,7 +41,7 @@ struct NodesView: View {
                     }
                     .buttonStyle(.borderedProminent)
                 }
-            } else if store.settings.mode == "direct" {
+            } else if store.settings.mode == "direct" && !store.status.exit_proxy_enabled {
                 ContentUnavailableView {
                     Label("当前为直连模式", systemImage: "arrow.uturn.forward")
                 } description: {

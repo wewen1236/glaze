@@ -135,21 +135,32 @@ struct OverviewView: View {
                     }
                 }
                 HStack(spacing: 8) {
-                    Text(store.settings.activeProfile?.name ?? "尚未选择配置")
-                        .font(GlazeType.bodyMedium)
-                        .foregroundStyle(GlassInk.secondary(colorScheme))
+                    Text(
+                        store.status.exit_proxy_enabled
+                            ? (store.status.exit_proxy_name ?? "住宅 IP 出口")
+                            : (store.settings.activeProfile?.name ?? "尚未选择配置")
+                    )
+                    .font(GlazeType.bodyMedium)
+                    .foregroundStyle(GlassInk.secondary(colorScheme))
                     Text("·").foregroundStyle(GlassInk.muted(colorScheme))
                     Text(endpoint)
                         .font(GlazeType.mono)
                         .monospacedDigit()
                         .foregroundStyle(GlassInk.secondary(colorScheme))
                         .accessibilityIdentifier("proxy-endpoint-label")
-                    Button("复制") {
+                    Button("复制地址") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(endpoint, forType: .string)
                         store.showToast("已复制 \(endpoint)", isError: false)
                     }
                     .controlSize(.small)
+                    Button("终端命令") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(shellExportCommand, forType: .string)
+                        store.showToast("已复制终端代理环境变量命令", isError: false)
+                    }
+                    .controlSize(.small)
+                    .accessibilityIdentifier("copy-shell-proxy-button")
                 }
             }
             Spacer()
@@ -212,13 +223,16 @@ struct OverviewView: View {
             textKpiCard(
                 title: "当前出口",
                 value: activeNodeSummary,
-                sub: "模式 · \(modeLabel)",
+                sub: store.status.exit_proxy_enabled ? "住宅 IP 接管" : "模式 · \(modeLabel)",
                 dot: store.status.isRunning ? upColor : nil
             )
         }
     }
 
     private var activeNodeSummary: String {
+        if store.status.exit_proxy_enabled {
+            return store.status.exit_proxy_name ?? "住宅 IP 出口"
+        }
         if store.settings.mode == "direct" {
             return "DIRECT"
         }
@@ -273,7 +287,7 @@ struct OverviewView: View {
                 .font(GlazeType.heroMetric)
                 .monospacedDigit()
                 .foregroundStyle(GlassInk.primary(colorScheme))
-                .contentTransition(.numericText(value: Double(count)))
+                .contentTransition(.numericText())
                 .animation(.snappy(duration: 0.22, extraBounce: 0), value: count)
                 .lineLimit(1)
             Text(sub)
@@ -316,7 +330,7 @@ struct OverviewView: View {
             GridRow {
                 systemProxyCard
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                localProxyCard
+                exitProxyCard
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
@@ -379,42 +393,66 @@ struct OverviewView: View {
         .opaqueCard(highlight: store.status.system_proxy ? .green : nil)
     }
 
-    private var localProxyCard: some View {
-        VStack(alignment: .leading, spacing: 11) {
+    private var exitProxyCard: some View {
+        let configured = store.status.exit_proxy_name != nil
+        let canSwitch = configured && store.status.isRunning && !store.isSwitching
+        return VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 8) {
-                Label("终端代理", systemImage: "terminal")
+                Label("住宅 IP 出口", systemImage: "house.and.flag")
                     .font(GlazeType.cardTitle)
                     .foregroundStyle(GlassInk.primary(colorScheme))
-                SemanticBadge(
-                    text: "Mixed :\(activePort)",
-                    tint: store.status.isRunning ? AccentPalette.color(for: store.settings.accent) : .secondary
-                )
-                Spacer()
-                Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(shellExportCommand, forType: .string)
-                    store.showToast("已复制终端代理环境变量命令", isError: false)
-                } label: {
-                    Label("复制命令", systemImage: "doc.on.doc")
+                if store.status.exit_proxy_enabled {
+                    SemanticBadge(text: "已接管", tint: .green)
                 }
-                .controlSize(.small)
-                .accessibilityIdentifier("copy-shell-proxy-button")
+                Spacer()
+                if configured {
+                    Toggle(
+                        "",
+                        isOn: Binding(
+                            get: { store.status.exit_proxy_enabled },
+                            set: { store.toggleExitProxy($0) }
+                        )
+                    )
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .disabled(!canSwitch)
+                    .accessibilityIdentifier("exit-proxy-toggle")
+                } else {
+                    Button("前往设置") {
+                        store.jumpToExitProxySettings()
+                    }
+                    .controlSize(.small)
+                }
             }
             HStack(spacing: 8) {
-                Text("export http_proxy=http://\(endpoint) …")
-                    .font(GlazeType.monoSecondary)
-                    .monospacedDigit()
+                Text(exitProxyDetail)
+                    .font(GlazeType.secondary)
                     .foregroundStyle(GlassInk.secondary(colorScheme))
                     .lineLimit(1)
-                    .truncationMode(.tail)
                 Spacer()
-                Text("HTTP / SOCKS5")
-                    .font(GlazeType.secondary)
-                    .foregroundStyle(GlassInk.muted(colorScheme))
+                if configured && !store.status.exit_proxy_enabled {
+                    Button("设置") {
+                        store.jumpToExitProxySettings()
+                    }
+                    .controlSize(.small)
+                }
             }
             .frame(minHeight: 26)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .opaqueCard()
+        .opaqueCard(highlight: store.status.exit_proxy_enabled ? .green : nil)
+    }
+
+    private var exitProxyDetail: String {
+        guard let name = store.status.exit_proxy_name else {
+            return "未配置独立住宅出口，可在「设置」页添加 SOCKS5 / HTTP 代理"
+        }
+        if store.status.exit_proxy_enabled {
+            return "全部出口流量经由 · \(name)"
+        }
+        if store.status.isRunning {
+            return "\(name) · 开启后热切换至独立住宅线路"
+        }
+        return "\(name) · 启动代理后可热切换"
     }
 }

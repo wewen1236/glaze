@@ -273,8 +273,8 @@ struct SmoothRateText: View {
             .font(font)
             .monospacedDigit()
             .foregroundStyle(color)
-            .contentTransition(.numericText(value: shownRate))
-            .animation(.easeInOut(duration: 0.32), value: shownText)
+            .contentTransition(.numericText())
+            .animation(.easeInOut(duration: 0.28), value: shownText)
             .lineLimit(1)
             .minimumScaleFactor(0.75)
             .onAppear {

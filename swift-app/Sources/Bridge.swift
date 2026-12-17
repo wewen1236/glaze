@@ -25,6 +25,8 @@ struct TelemetryModel: Codable, Equatable {
 struct StatusModel: Codable, Equatable {
     var running_version: String? = nil
     var active_port: UInt16? = nil
+    var exit_proxy_name: String? = nil
+    var exit_proxy_enabled: Bool = false
     var system_proxy: Bool = false
     var services: [String] = []
     var data_dir: String = ""
@@ -165,6 +167,7 @@ final class AppStore {
     var selectedTab: AppTab = .overview
     var isMainWindowVisible: Bool = true
     var launchAtLogin: Bool = false
+    var pendingExitProxySheet: Bool = false
 
     private var revisions = RevisionsModel()
     private var engine: OpaquePointer? = nil
@@ -241,8 +244,8 @@ final class AppStore {
                             downRate: telemetry.down_rate
                         )
                     )
-                    if trafficHistory.count > 260 {
-                        trafficHistory.removeFirst(trafficHistory.count - 260)
+                    if trafficHistory.count > 130 {
+                        trafficHistory.removeFirst(trafficHistory.count - 130)
                     }
                 }
             }
@@ -309,6 +312,39 @@ final class AppStore {
 
     func setSystemProxy(_ enabled: Bool) {
         dispatch(["type": "system_proxy", "enabled": enabled])
+    }
+
+    func toggleExitProxy(_ enabled: Bool) {
+        isSwitching = true
+        dispatch(["type": "toggle_exit_proxy", "enabled": enabled])
+    }
+
+    func saveExitProxy(
+        name: String,
+        protocol kind: String,
+        host: String,
+        port: UInt16,
+        username: String,
+        password: String
+    ) {
+        dispatch([
+            "type": "save_exit_proxy",
+            "name": name,
+            "protocol": kind,
+            "host": host,
+            "port": Int(port),
+            "username": username,
+            "password": password,
+        ])
+    }
+
+    func clearExitProxy() {
+        dispatch(["type": "clear_exit_proxy"])
+    }
+
+    func jumpToExitProxySettings() {
+        selectedTab = .settings
+        pendingExitProxySheet = true
     }
 
     func setPort(_ port: UInt16) {

@@ -94,7 +94,7 @@ struct TrafficCanvasView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !isRunning || !isWindowVisible)) { timeline in
+                    TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isRunning || !isWindowVisible)) { timeline in
                         let now = timeline.date
                         let scale = peakScale.step(target: Double(rawPeak), now: now)
                         chartCanvas(now: now, scale: scale)
@@ -287,7 +287,8 @@ struct TrafficCanvasView: View {
         }
     }
 
-    /// Reproduces Codex's crisp polyline + per-segment peak-hugging vertical gradient (`strip`) + luminous tip dot.
+    /// Reproduces Codex's crisp polyline + vertical gradient fill + luminous tip dot
+    /// using a SINGLE closed polygon gradient per series (2 fills/frame instead of ~480) to keep Metal/MALLOC tiny.
     private func drawCodexSeries(
         ctx: inout GraphicsContext,
         points: [CodexTrafficSeries.Point],
@@ -300,35 +301,30 @@ struct TrafficCanvasView: View {
         guard points.count >= 2 else { return }
         let cgPts = points.map { CGPoint(x: mapX($0.x), y: mapY($0.y)) }
         let floorY = plotRect.maxY - 1.0
+        var minY = floorY
+        for pt in cgPts where pt.y < minY { minY = pt.y }
 
-        // Per-segment vertical gradient strip hugging each local peak height
-        for i in 0..<(cgPts.count - 1) {
-            let a = cgPts[i]
-            let b = cgPts[i + 1]
-            let topY = min(a.y, b.y)
-            if floorY - topY < 0.5 { continue }
-            var quad = Path()
-            quad.move(to: a)
-            quad.addLine(to: b)
-            quad.addLine(to: CGPoint(x: b.x, y: floorY))
-            quad.addLine(to: CGPoint(x: a.x, y: floorY))
-            quad.closeSubpath()
-            ctx.fill(
-                quad,
-                with: .linearGradient(
-                    Gradient(colors: [color.opacity(fillAlpha), color.opacity(0.0)]),
-                    startPoint: CGPoint(x: (a.x + b.x) * 0.5, y: topY),
-                    endPoint: CGPoint(x: (a.x + b.x) * 0.5, y: floorY)
-                )
-            )
-        }
-
-        // Crisp 2.0pt straight-segment polyline
         var stroke = Path()
         stroke.move(to: cgPts[0])
         for pt in cgPts.dropFirst() {
             stroke.addLine(to: pt)
         }
+
+        if floorY - minY >= 0.5 {
+            var area = stroke
+            area.addLine(to: CGPoint(x: cgPts.last!.x, y: floorY))
+            area.addLine(to: CGPoint(x: cgPts.first!.x, y: floorY))
+            area.closeSubpath()
+            ctx.fill(
+                area,
+                with: .linearGradient(
+                    Gradient(colors: [color.opacity(fillAlpha), color.opacity(0.0)]),
+                    startPoint: CGPoint(x: plotRect.midX, y: minY),
+                    endPoint: CGPoint(x: plotRect.midX, y: floorY)
+                )
+            )
+        }
+
         ctx.stroke(
             stroke,
             with: .color(color),

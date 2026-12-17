@@ -97,6 +97,7 @@ struct MenuBarPopoverView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.openWindow) private var openWindow
+    @ViewState private var isPopoverOpen: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -149,20 +150,33 @@ struct MenuBarPopoverView: View {
                 .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
             }
 
-            // Mode segmented control
-            Picker(
-                "路由模式",
-                selection: Binding(
-                    get: { store.settings.mode },
-                    set: { store.setMode($0) }
-                )
-            ) {
-                Text("规则").tag("rule")
-                Text("全局").tag("global")
-                Text("直连").tag("direct")
+            // Mode segmented control (or Residential Exit active indicator)
+            if store.status.exit_proxy_enabled {
+                HStack(spacing: 6) {
+                    Image(systemName: "house.and.flag.fill").foregroundStyle(.green)
+                    Text("住宅 IP 出口已接管 · \(store.status.exit_proxy_name ?? "")")
+                        .font(GlazeType.secondary)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.green.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
+            } else {
+                Picker(
+                    "路由模式",
+                    selection: Binding(
+                        get: { store.settings.mode },
+                        set: { store.setMode($0) }
+                    )
+                ) {
+                    Text("规则").tag("rule")
+                    Text("全局").tag("global")
+                    Text("直连").tag("direct")
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
 
             // Live tabular smooth rates
             HStack(spacing: 12) {
@@ -172,7 +186,7 @@ struct MenuBarPopoverView: View {
                         .foregroundStyle(.secondary)
                     SmoothRateText(
                         targetBytesPerSec: store.telemetry.down_rate,
-                        isActive: store.status.isRunning,
+                        isActive: store.status.isRunning && isPopoverOpen,
                         font: GlazeType.bodySemibold,
                         color: GlazeChartPalette.download(colorScheme)
                     )
@@ -185,7 +199,7 @@ struct MenuBarPopoverView: View {
                         .foregroundStyle(.secondary)
                     SmoothRateText(
                         targetBytesPerSec: store.telemetry.up_rate,
-                        isActive: store.status.isRunning,
+                        isActive: store.status.isRunning && isPopoverOpen,
                         font: GlazeType.bodySemibold,
                         color: GlazeChartPalette.upload(colorScheme)
                     )
@@ -199,28 +213,61 @@ struct MenuBarPopoverView: View {
                     Text("\(store.telemetry.connection_count)")
                         .font(GlazeType.bodySemibold)
                         .monospacedDigit()
-                        .contentTransition(.numericText(value: Double(store.telemetry.connection_count)))
+                        .contentTransition(.numericText())
                 }
             }
             .padding(10)
             .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
 
-            // Quick toggle: System Proxy
-            HStack {
-                Label("系统代理（\(store.settings.service)）", systemImage: "globe")
-                    .font(GlazeType.bodyMedium)
-                Spacer()
-                Toggle(
-                    "",
-                    isOn: Binding(
-                        get: { store.status.system_proxy },
-                        set: { store.setSystemProxy($0) }
+            // Quick toggles: System Proxy + Residential IP Exit
+            VStack(spacing: 8) {
+                HStack {
+                    Label("系统代理（\(store.settings.service)）", systemImage: "globe")
+                        .font(GlazeType.bodyMedium)
+                    Spacer()
+                    Toggle(
+                        "",
+                        isOn: Binding(
+                            get: { store.status.system_proxy },
+                            set: { store.setSystemProxy($0) }
+                        )
                     )
-                )
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .disabled(!store.status.isRunning && !store.status.system_proxy)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .disabled(!store.status.isRunning && !store.status.system_proxy)
+                }
+
+                HStack {
+                    Label(
+                        store.status.exit_proxy_name.map { "住宅 IP（\($0)）" } ?? "住宅 IP 出口",
+                        systemImage: "house.and.flag"
+                    )
+                    .font(GlazeType.bodyMedium)
+                    .lineLimit(1)
+                    Spacer()
+                    if store.status.exit_proxy_name != nil {
+                        Toggle(
+                            "",
+                            isOn: Binding(
+                                get: { store.status.exit_proxy_enabled },
+                                set: { store.toggleExitProxy($0) }
+                            )
+                        )
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .disabled(!store.status.isRunning || store.isSwitching)
+                    } else {
+                        Button("去设置") {
+                            store.setWindowVisible(true)
+                            store.jumpToExitProxySettings()
+                            NSApplication.shared.activate(ignoringOtherApps: true)
+                            openWindow(id: "main")
+                        }
+                        .controlSize(.small)
+                    }
+                }
             }
 
             // Primary strategy group quick node picker
@@ -278,7 +325,7 @@ struct MenuBarPopoverView: View {
                             }
                         }
                     }
-                    .frame(maxHeight: 150)
+                    .frame(height: min(CGFloat(min(nodes.count, 12)) * 32.0 + 4.0, 152.0))
                 }
             }
 
@@ -304,5 +351,7 @@ struct MenuBarPopoverView: View {
         .frame(width: 320)
         .tint(AccentPalette.color(for: store.settings.accent))
         .preferredColorScheme(AccentPalette.colorScheme(for: store.settings.appearance))
+        .onAppear { isPopoverOpen = true }
+        .onDisappear { isPopoverOpen = false }
     }
 }

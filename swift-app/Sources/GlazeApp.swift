@@ -4,35 +4,42 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var store: AppStore?
     var reopenMainWindow: (() -> Void)?
-    private var closeObserver: NSObjectProtocol?
-    private var keyObserver: NSObjectProtocol?
+    weak var mainWindow: NSWindow?
+    private var observers: [NSObjectProtocol] = []
 
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        closeObserver = NotificationCenter.default.addObserver(
-            forName: NSWindow.willCloseNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] note in
-            guard let win = note.object as? NSWindow, win.title == "Glaze" else { return }
-            Task { @MainActor in
-                self?.store?.setWindowVisible(false)
-            }
+    func attachMainWindow(_ window: NSWindow) {
+        guard mainWindow !== window else { return }
+        detachObservers()
+        mainWindow = window
+        let nc = NotificationCenter.default
+        observers.append(nc.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.store?.setWindowVisible(false) }
+        })
+        observers.append(nc.addObserver(forName: NSWindow.didMiniaturizeNotification, object: window, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.store?.setWindowVisible(false) }
+        })
+        observers.append(nc.addObserver(forName: NSWindow.didDeminiaturizeNotification, object: window, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.store?.setWindowVisible(true) }
+        })
+        observers.append(nc.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.store?.setWindowVisible(true) }
+        })
+        observers.append(nc.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { [weak self, weak window] _ in
+            guard let win = window else { return }
+            let visible = win.isVisible && win.occlusionState.contains(.visible)
+            Task { @MainActor in self?.store?.setWindowVisible(visible) }
+        })
+    }
+
+    private func detachObservers() {
+        for obs in observers {
+            NotificationCenter.default.removeObserver(obs)
         }
-        keyObserver = NotificationCenter.default.addObserver(
-            forName: NSWindow.didBecomeKeyNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] note in
-            guard let win = note.object as? NSWindow, win.title == "Glaze" else { return }
-            Task { @MainActor in
-                self?.store?.setWindowVisible(true)
-            }
-        }
+        observers.removeAll()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
-        if let keyObserver { NotificationCenter.default.removeObserver(keyObserver) }
+        detachObservers()
         store?.shutdown()
     }
 
@@ -48,6 +55,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+/// Captures the exact AppKit NSWindow backing the SwiftUI main scene (immune to `.navigationTitle("")`).
+struct MainWindowAccessor: NSViewRepresentable {
+    let onWindow: (NSWindow) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async {
+            if let win = view.window {
+                onWindow(win)
+            }
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async {
+            if let win = nsView.window {
+                onWindow(win)
+            }
+        }
+    }
+}
+
 struct GlazeApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @ViewState private var store = AppStore()
@@ -58,6 +88,12 @@ struct GlazeApp: App {
             MainView()
                 .environment(store)
                 .frame(minWidth: 880, minHeight: 600)
+                .background(
+                    MainWindowAccessor { win in
+                        delegate.store = store
+                        delegate.attachMainWindow(win)
+                    }
+                )
                 .onAppear {
                     delegate.store = store
                     delegate.reopenMainWindow = {

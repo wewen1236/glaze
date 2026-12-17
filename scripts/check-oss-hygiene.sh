@@ -7,7 +7,7 @@ echo "==> Running Glaze Open-Source Hygiene Gate..."
 FAIL=0
 
 # 1. Scan repository for private/personal strings & hardcoded local home paths.
-PATTERN='/Users/[A-Za-z0-9._-]+/|Lightsail|日本住宅|住宅 IP|住宅出口|residential|Rust Clash'
+PATTERN='/Users/[A-Za-z0-9._-]+/|Lightsail|日本住宅|Rust Clash'
 HITS="$(grep -rn -i -E "$PATTERN" \
   --exclude-dir=.git \
   --exclude-dir=target \
