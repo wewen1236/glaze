@@ -50,7 +50,6 @@ struct ProfilesView: View {
                 }
             }
         }
-        .navigationTitle("配置")
         .onAppear {
             if store.pendingResidentialImport {
                 store.pendingResidentialImport = false

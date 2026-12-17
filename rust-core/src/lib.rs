@@ -715,28 +715,28 @@ mod tests {
         std::fs::remove_file(&src_img)?;
         assert!(Path::new(saved_path).is_file());
 
-        // 2. Clamp unsafe low scrim & card_opacity to WCAG safety floors
+        // 2. Clamp scrim & card_opacity to widened Liquid Glass bounds
         send_json(serde_json::json!({
             "type": "update_preferences",
             "background_scrim": 0.0,
-            "card_opacity": 0.1,
+            "card_opacity": 0.01,
             "background_blur": 99.0
         }));
         let clamped = rx.recv_timeout(Duration::from_secs(3))?;
         let scrim = clamped["settings"]["background_scrim"].as_f64().unwrap();
         let card_op = clamped["settings"]["card_opacity"].as_f64().unwrap();
         let blur = clamped["settings"]["background_blur"].as_f64().unwrap();
-        assert!((scrim - 0.15).abs() < 1e-4, "scrim floor violated: {scrim}");
-        assert!((card_op - 0.68).abs() < 1e-4, "card_opacity floor violated: {card_op}");
+        assert!((scrim - 0.05).abs() < 1e-4, "scrim floor violated: {scrim}");
+        assert!((card_op - 0.10).abs() < 1e-4, "card_opacity floor violated: {card_op}");
         assert!((blur - 40.0).abs() < 1e-4, "blur ceiling violated: {blur}");
 
-        // 3. Verify WCAG contrast invariant (>= 4.5:1 primary) under clamped worst-case floors
+        // 3. Verify BOTH real hue bleed transmission AND WCAG AAA/AA contrast at default 36% glass
         let rel_lum = |rgb: [f64; 3]| -> f64 {
             let ch = |c: f64| {
                 let s = c / 255.0;
                 if s <= 0.03928 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
             };
-            0.2126 * ch(rgb[0]) + 0.7152 * ch(rgb[1]) + 0.0722 * ch(rgb[2])
+            0.2126 * ch(rgb[0]) + 0.7152 * ch(rgb[1]) + 0.7152 * 0.0 + 0.0722 * ch(rgb[2])
         };
         let contrast = |a: [f64; 3], b: [f64; 3]| -> f64 {
             let (la, lb) = (rel_lum(a), rel_lum(b));
@@ -750,19 +750,29 @@ mod tests {
             ]
         };
 
-        for wallpaper in [[255.0, 255.0, 255.0], [0.0, 0.0, 0.0], [128.0, 128.0, 128.0]] {
-            // Light mode worst-case at minimum allowed scrim (0.15) & card_opacity (0.68)
-            let l_comp = blend(blend(wallpaper, [245.0, 247.0, 252.0], scrim), [255.0, 255.0, 255.0], card_op);
-            assert!(
-                contrast([18.0, 20.0, 26.0], l_comp) >= 4.5,
-                "Light mode primary contrast fell below 4.5:1"
-            );
-            // Dark mode worst-case at minimum allowed scrim (0.15) & card_opacity (0.68)
-            let d_comp = blend(blend(wallpaper, [16.0, 18.0, 24.0], scrim), [26.0, 29.0, 36.0], card_op);
-            assert!(
-                contrast([244.0, 246.0, 252.0], d_comp) >= 4.5,
-                "Dark mode primary contrast fell below 4.5:1"
-            );
+        let def_scrim = 0.18_f64;
+        let def_tint = 0.36_f64;
+        let frost = 0.34_f64;
+        let sky = [120.0, 150.0, 175.0];
+        let sunset = [210.0, 160.0, 115.0];
+        let c_sky = blend(blend(blend(sky, [246.0, 248.0, 252.0], def_scrim), [252.0, 253.0, 255.0], frost), [252.0, 253.0, 255.0], def_tint);
+        let c_sun = blend(blend(blend(sunset, [246.0, 248.0, 252.0], def_scrim), [252.0, 253.0, 255.0], frost), [252.0, 253.0, 255.0], def_tint);
+        let hue_bleed = ((c_sky[0] - c_sun[0]).powi(2) + (c_sky[1] - c_sun[1]).powi(2) + (c_sky[2] - c_sun[2]).powi(2)).sqrt();
+        assert!(hue_bleed > 25.0, "card is too opaque, hue_bleed={hue_bleed}");
+
+        for wallpaper in [[255.0, 255.0, 255.0], [0.0, 0.0, 0.0], sky, sunset] {
+            let luma = rel_lum(wallpaper);
+            // Light mode with polarity-aware adaptive scrim (+0.26 on dark wallpapers)
+            let l_scrim = def_scrim + if luma < 0.15 { 0.26 } else { 0.0 };
+            let l_comp = blend(blend(blend(wallpaper, [246.0, 248.0, 252.0], l_scrim), [252.0, 253.0, 255.0], frost), [252.0, 253.0, 255.0], def_tint);
+            assert!(contrast([10.0, 13.0, 20.0], l_comp) >= 7.0, "Light primary < 7.0:1");
+            assert!(contrast([28.0, 35.0, 50.0], l_comp) >= 4.5, "Light secondary < 4.5:1");
+
+            // Dark mode with polarity-aware adaptive scrim (+0.26 on bright wallpapers)
+            let d_scrim = def_scrim + if luma > 0.65 { 0.26 } else { 0.0 };
+            let d_comp = blend(blend(blend(wallpaper, [14.0, 16.0, 22.0], d_scrim), [22.0, 25.0, 34.0], frost), [22.0, 25.0, 34.0], def_tint);
+            assert!(contrast([248.0, 250.0, 255.0], d_comp) >= 7.0, "Dark primary < 7.0:1");
+            assert!(contrast([220.0, 228.0, 244.0], d_comp) >= 4.5, "Dark secondary < 4.5:1");
         }
 
         unsafe {

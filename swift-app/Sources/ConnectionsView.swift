@@ -59,7 +59,6 @@ struct ConnectionsView: View {
                 }
             }
         }
-        .navigationTitle("连接")
     }
 
     private var toolbar: some View {

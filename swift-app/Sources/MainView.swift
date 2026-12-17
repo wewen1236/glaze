@@ -3,6 +3,7 @@ import SwiftUI
 
 struct MainView: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.colorScheme) private var colorScheme
     @Namespace private var modeNS
 
     var body: some View {
@@ -20,8 +21,12 @@ struct MainView: View {
                     .navigationSplitViewColumnWidth(min: 196, ideal: 214, max: 240)
                 } detail: {
                     detailContent
+                        .navigationTitle("")
                         .background(Color.clear)
                         .toolbar {
+                            ToolbarItem(placement: .navigation) {
+                                pageTitleGlassCapsule
+                            }
                             ToolbarItem(placement: .principal) {
                                 modeGlassSwitcher
                             }
@@ -51,12 +56,12 @@ struct MainView: View {
                         Text("\(store.telemetry.connection_count)")
                             .font(.caption2.weight(.semibold))
                             .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(GlassInk.secondary(colorScheme))
                     } else if tab == .rules && !store.rules.isEmpty {
                         Text("\(store.rules.count)")
-                            .font(.caption2)
+                            .font(.caption2.weight(.medium))
                             .monospacedDigit()
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(GlassInk.muted(colorScheme))
                     }
                 }
             } icon: {
@@ -79,18 +84,32 @@ struct MainView: View {
                         )
                         .frame(width: 7, height: 7)
                     Text("Mihomo Core")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.primary)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(GlassInk.primary(colorScheme))
                 }
                 Text(store.status.running_version ?? "内核已停止")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(GlassInk.secondary(colorScheme))
                     .lineLimit(1)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    private var pageTitleGlassCapsule: some View {
+        HStack(spacing: 6) {
+            Image(systemName: store.selectedTab.symbol)
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(AccentPalette.color(for: store.settings.accent))
+            Text(store.selectedTab.title)
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(GlassInk.primary(colorScheme))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .glassEffect(.regular, in: .capsule)
     }
 
     @ViewBuilder

@@ -141,8 +141,8 @@ struct SettingsView: View {
                                     .foregroundStyle(.secondary)
                             } else {
                                 Text("尚未选择图片")
-                                    .font(.caption)
-                                    .foregroundStyle(.tertiary)
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(GlassInk.muted(colorScheme))
                             }
                             Button("选择图片…") {
                                 pickBackgroundImage()
@@ -184,7 +184,7 @@ struct SettingsView: View {
                                     get: { store.settings.background_scrim },
                                     set: { store.updatePreferences(backgroundScrim: $0) }
                                 ),
-                                in: 0.15...0.75,
+                                in: 0.05...0.70,
                                 step: 0.02
                             )
                             Text("\(Int(store.settings.background_scrim * 100))%")
@@ -204,7 +204,7 @@ struct SettingsView: View {
                                     get: { store.settings.card_opacity },
                                     set: { store.updatePreferences(cardOpacity: $0) }
                                 ),
-                                in: 0.68...0.98,
+                                in: 0.10...0.85,
                                 step: 0.02
                             )
                             Text("\(Int(store.settings.card_opacity * 100))%")
@@ -214,21 +214,21 @@ struct SettingsView: View {
                                 .frame(width: 42, alignment: .trailing)
                         }
                     } label: {
-                        Text("卡片不透明度")
+                        Text("卡片乳白度（越低越通透）")
                     }
 
                     HStack {
-                        Text("遮罩与卡片不透明度已内置 WCAG 对比度下限保护，极端壁纸下依然清晰。")
+                        Text("卡片采用 macOS 26 原生 Liquid Glass 实时模糊，并按壁纸亮度自动校准遮罩，确保文字清晰。")
                             .font(.caption2)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.secondary)
                         Spacer()
                         Button("恢复默认材质") {
                             store.updatePreferences(
                                 backgroundMode: "preset",
                                 backgroundPreset: "mist_blue",
-                                backgroundBlur: 14.0,
-                                backgroundScrim: 0.30,
-                                cardOpacity: 0.84
+                                backgroundBlur: 4.0,
+                                backgroundScrim: 0.18,
+                                cardOpacity: 0.36
                             )
                         }
                         .controlSize(.small)
@@ -357,7 +357,6 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
-        .navigationTitle("设置")
         .onAppear { syncDrafts() }
         .onChange(of: store.settings) { _, _ in syncDrafts() }
     }

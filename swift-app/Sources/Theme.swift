@@ -59,8 +59,31 @@ enum AccentPalette {
     }
 }
 
-/// Content-layer card surface that automatically pairs `.ultraThinMaterial` refraction
-/// with a WCAG-safe clamped semantic fill opacity when custom backgrounds are active.
+/// High-contrast, non-vibrant ink tokens that resist AppKit vibrancy washout
+/// on frosted/liquid glass surfaces over colorful wallpapers.
+enum GlassInk {
+    static func primary(_ scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color(red: 0.97, green: 0.98, blue: 1.00)
+            : Color(red: 0.04, green: 0.05, blue: 0.08)
+    }
+
+    static func secondary(_ scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color(red: 0.86, green: 0.89, blue: 0.95).opacity(0.90)
+            : Color(red: 0.11, green: 0.14, blue: 0.20).opacity(0.84)
+    }
+
+    static func muted(_ scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color(red: 0.74, green: 0.79, blue: 0.88).opacity(0.82)
+            : Color(red: 0.18, green: 0.22, blue: 0.30).opacity(0.74)
+    }
+}
+
+/// Genuine macOS 26 Liquid Glass card when a custom/preset background is active
+/// (`.glassEffect(.regular.tint(...))` with real localized backdrop blur + crisp specular rim),
+/// falling back to clean opaque semantic cards when background is disabled (`none`).
 struct OpaqueCardModifier: ViewModifier {
     @Environment(AppStore.self) private var store
     @Environment(\.colorScheme) private var colorScheme
@@ -70,27 +93,37 @@ struct OpaqueCardModifier: ViewModifier {
     func body(content: Content) -> some View {
         let shape = ConcentricRectangle(corners: .concentric(minimum: 14), isUniform: true)
         let hasBackdrop = store.settings.background_mode != "none"
-        let opacity = hasBackdrop ? max(0.68, min(0.98, store.settings.card_opacity)) : 1.0
-        let borderCol = highlightBorder?.opacity(0.50)
-            ?? (colorScheme == .dark ? Color.white.opacity(0.11) : Color.black.opacity(0.08))
+        let tintOpacity = max(0.10, min(0.85, store.settings.card_opacity))
+        let surfaceTint: Color = colorScheme == .dark
+            ? Color(red: 0.09, green: 0.10, blue: 0.14).opacity(tintOpacity)
+            : Color(red: 0.99, green: 0.99, blue: 1.00).opacity(tintOpacity)
+        let rimColor: Color = highlightBorder?.opacity(0.60)
+            ?? (colorScheme == .dark ? Color.white.opacity(0.18) : Color.white.opacity(0.68))
 
-        content
+        let base = content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                ZStack {
-                    if hasBackdrop {
-                        shape.fill(.ultraThinMaterial)
-                    }
-                    shape.fill(Color(nsColor: .controlBackgroundColor).opacity(opacity))
-                }
-            }
-            .overlay(shape.stroke(borderCol, lineWidth: 1))
-            .shadow(
-                color: Color.black.opacity(colorScheme == .dark ? 0.20 : 0.07),
-                radius: 8,
-                y: 3
-            )
+
+        if hasBackdrop {
+            base
+                .glassEffect(.regular.tint(surfaceTint), in: shape)
+                .overlay(shape.stroke(rimColor, lineWidth: 1))
+                .shadow(
+                    color: Color.black.opacity(colorScheme == .dark ? 0.24 : 0.09),
+                    radius: 10,
+                    y: 4
+                )
+        } else {
+            base
+                .background(Color(nsColor: .controlBackgroundColor), in: shape)
+                .overlay(
+                    shape.stroke(
+                        highlightBorder?.opacity(0.45) ?? Color.primary.opacity(0.08),
+                        lineWidth: 1
+                    )
+                )
+                .shadow(color: Color.black.opacity(0.06), radius: 6, y: 2)
+        }
     }
 }
 
@@ -106,12 +139,12 @@ struct SemanticBadge: View {
 
     var body: some View {
         Text(text)
-            .font(.caption.weight(.medium))
+            .font(.caption.weight(.semibold))
             .monospacedDigit()
             .foregroundStyle(tint)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(tint.opacity(0.14), in: Capsule())
+            .background(tint.opacity(0.16), in: Capsule())
     }
 }
 

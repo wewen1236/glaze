@@ -49,7 +49,6 @@ struct RulesView: View {
                 }
             }
         }
-        .navigationTitle("规则")
     }
 
     private var toolbar: some View {

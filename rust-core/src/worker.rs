@@ -746,12 +746,12 @@ impl Worker {
                     }
                     if let Some(v) = background_scrim {
                         if v.is_finite() {
-                            s.background_scrim = v.clamp(0.15, 0.75);
+                            s.background_scrim = v.clamp(0.05, 0.70);
                         }
                     }
                     if let Some(v) = card_opacity {
                         if v.is_finite() {
-                            s.card_opacity = v.clamp(0.68, 0.98);
+                            s.card_opacity = v.clamp(0.10, 0.85);
                         }
                     }
                 })?;

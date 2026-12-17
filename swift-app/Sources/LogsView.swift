@@ -86,7 +86,6 @@ struct LogsView: View {
                 }
             }
         }
-        .navigationTitle("日志")
         .onChange(of: store.logs.count) { _, newCount in
             if newCount < clearedLength {
                 clearedLength = 0

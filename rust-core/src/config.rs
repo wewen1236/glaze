@@ -141,15 +141,15 @@ fn default_background_preset() -> String {
 }
 
 fn default_background_blur() -> f32 {
-    14.0
+    4.0
 }
 
 fn default_background_scrim() -> f32 {
-    0.30
+    0.18
 }
 
 fn default_card_opacity() -> f32 {
-    0.84
+    0.36
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]

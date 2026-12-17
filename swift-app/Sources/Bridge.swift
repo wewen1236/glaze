@@ -69,9 +69,9 @@ struct SettingsModel: Codable, Equatable {
     var background_mode: String = "preset"
     var background_preset: String = "mist_blue"
     var background_image: String? = nil
-    var background_blur: Double = 14.0
-    var background_scrim: Double = 0.30
-    var card_opacity: Double = 0.84
+    var background_blur: Double = 4.0
+    var background_scrim: Double = 0.18
+    var card_opacity: Double = 0.36
 
     var activeProfile: ProfileModel? {
         guard let active else { return nil }

@@ -9,6 +9,7 @@ enum NodeSortMode: String, CaseIterable, Identifiable {
 
 struct NodesView: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.colorScheme) private var colorScheme
     @ViewState private var searchText: String = ""
     @ViewState private var sortMode: NodeSortMode = .original
     @ViewState private var hideTimeout: Bool = false
@@ -63,7 +64,6 @@ struct NodesView: View {
                 }
             }
         }
-        .navigationTitle("节点")
     }
 
     private var toolbarBar: some View {
@@ -169,9 +169,9 @@ struct NodesView: View {
                     SemanticBadge(text: group.now, tint: .green)
                 }
                 Text("\(nodes.count) 个节点")
-                    .font(.caption)
+                    .font(.caption.weight(.medium))
                     .monospacedDigit()
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(GlassInk.muted(colorScheme))
 
                 Spacer()
 
@@ -244,8 +244,8 @@ struct NodesView: View {
                         .help(node)
                 }
                 Text(info?.type ?? "")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(GlassInk.muted(colorScheme))
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
@@ -260,7 +260,9 @@ struct NodesView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .background(
-            selected ? accent.opacity(0.11) : Color(nsColor: .windowBackgroundColor),
+            selected
+                ? accent.opacity(0.18)
+                : (colorScheme == .dark ? Color.white.opacity(0.08) : Color.white.opacity(0.45)),
             in: RoundedRectangle(cornerRadius: 10)
         )
         .overlay(

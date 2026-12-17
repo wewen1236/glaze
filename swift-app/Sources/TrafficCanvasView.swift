@@ -176,6 +176,7 @@ private final class DampedCeiling {
 }
 
 struct TrafficCanvasView: View {
+    @Environment(\.colorScheme) private var colorScheme
     let samples: [TrafficSample]
     let isRunning: Bool
     let accentColor: Color
@@ -218,26 +219,27 @@ struct TrafficCanvasView: View {
         HStack(spacing: 10) {
             Text("实时流量")
                 .font(.headline)
+                .foregroundStyle(GlassInk.primary(colorScheme))
             HStack(spacing: 10) {
                 HStack(spacing: 4) {
                     Circle().fill(Color.green).frame(width: 6, height: 6)
-                    Text("下载").font(.caption).foregroundStyle(.secondary)
+                    Text("下载").font(.caption.weight(.medium)).foregroundStyle(GlassInk.secondary(colorScheme))
                 }
                 HStack(spacing: 4) {
                     Circle().fill(Color.blue).frame(width: 6, height: 6)
-                    Text("上传").font(.caption).foregroundStyle(.secondary)
+                    Text("上传").font(.caption.weight(.medium)).foregroundStyle(GlassInk.secondary(colorScheme))
                 }
             }
             Spacer()
             if isRunning {
                 Text("峰值 \(formatRate(rawPeak)) · 最近 60 秒")
-                    .font(.caption)
+                    .font(.caption.weight(.medium))
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(GlassInk.secondary(colorScheme))
             } else {
                 Text("最近 60 秒")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(GlassInk.secondary(colorScheme))
             }
         }
     }
@@ -300,8 +302,8 @@ struct TrafficCanvasView: View {
 
                         let labelVal = UInt64(max(0.0, maxY * frac))
                         let txt = Text(formatRate(labelVal))
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .font(.caption2.weight(.medium).monospacedDigit())
+                            .foregroundStyle(GlassInk.secondary(colorScheme))
                         ctx.draw(
                             txt,
                             at: CGPoint(x: size.width - 2, y: y),

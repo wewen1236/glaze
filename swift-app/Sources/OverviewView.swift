@@ -3,6 +3,7 @@ import SwiftUI
 
 struct OverviewView: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.colorScheme) private var colorScheme
 
     private var activePort: UInt16 {
         store.status.active_port ?? store.settings.port
@@ -34,7 +35,6 @@ struct OverviewView: View {
                 .frame(minHeight: geo.size.height, alignment: .top)
             }
         }
-        .navigationTitle("概览")
     }
 
     private func driftBanner(_ message: String) -> some View {
@@ -67,6 +67,7 @@ struct OverviewView: View {
                             : (store.status.isRunning ? "代理运行中" : "代理已停止")
                     )
                     .font(.title3.weight(.semibold))
+                    .foregroundStyle(GlassInk.primary(colorScheme))
                     .accessibilityIdentifier("proxy-status-title")
 
                     if let ver = store.status.running_version {
@@ -82,13 +83,13 @@ struct OverviewView: View {
                             ? (store.status.residential_name ?? "住宅出口")
                             : (store.settings.activeProfile?.name ?? "尚未选择配置")
                     )
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    Text("·").foregroundStyle(.tertiary)
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(GlassInk.secondary(colorScheme))
+                    Text("·").foregroundStyle(GlassInk.muted(colorScheme))
                     Text(endpoint)
-                        .font(.callout.monospaced())
+                        .font(.callout.monospaced().weight(.medium))
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(GlassInk.secondary(colorScheme))
                         .accessibilityIdentifier("proxy-endpoint-label")
                     Button("复制") {
                         NSPasteboard.general.clearContents()
@@ -190,18 +191,19 @@ struct OverviewView: View {
                     Circle().fill(dot).frame(width: 6, height: 6)
                 }
                 Text(title)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(GlassInk.secondary(colorScheme))
             }
             Text(value)
-                .font(.title3.weight(.semibold))
+                .font(.title3.weight(.bold))
+                .foregroundStyle(GlassInk.primary(colorScheme))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
             Text(sub)
-                .font(.caption2)
+                .font(.caption2.weight(.medium))
                 .monospacedDigit()
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(GlassInk.muted(colorScheme))
                 .lineLimit(1)
         }
         .opaqueCard(padding: 14)
@@ -243,8 +245,8 @@ struct OverviewView: View {
             }
             HStack(spacing: 8) {
                 Text("网络服务")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(GlassInk.secondary(colorScheme))
                 Picker(
                     "",
                     selection: Binding(
@@ -265,8 +267,8 @@ struct OverviewView: View {
                 Spacer()
                 if !store.status.isRunning {
                     Text("启动代理后可开启")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(GlassInk.muted(colorScheme))
                 }
             }
             .frame(minHeight: 24)
@@ -307,8 +309,8 @@ struct OverviewView: View {
             }
             HStack(spacing: 8) {
                 Text(residentialDetail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(GlassInk.secondary(colorScheme))
                     .lineLimit(1)
                 Spacer()
                 if configured && !store.status.residential_enabled {
