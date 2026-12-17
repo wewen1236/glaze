@@ -1,48 +1,68 @@
 import AppKit
 import SwiftUI
 
-/// Crisp macOS monochrome template icon echoing Glaze's interlocking twin-loop mark.
+/// Crisp macOS monochrome template icon echoing Glaze's overlapping twin-diamond facets mark.
 enum GlazeMenuBarGlyph {
-    static let runningImage: NSImage = makeTwinLoop(active: true)
-    static let stoppedImage: NSImage = makeTwinLoop(active: false)
+    static let runningImage: NSImage = makeGlazeFacets(active: true)
+    static let stoppedImage: NSImage = makeGlazeFacets(active: false)
 
-    private static func makeTwinLoop(active: Bool) -> NSImage {
+    private static func diamondPath(center: CGPoint, side: CGFloat, radius: CGFloat) -> CGPath {
+        let half = side / 2.0
+        let local = CGPath(
+            roundedRect: CGRect(x: -half, y: -half, width: side, height: side),
+            cornerWidth: radius,
+            cornerHeight: radius,
+            transform: nil
+        )
+        var t = CGAffineTransform(translationX: center.x, y: center.y)
+            .rotated(by: .pi / 4.0)
+        return local.copy(using: &t)!
+    }
+
+    private static func makeGlazeFacets(active: Bool) -> NSImage {
         let size = NSSize(width: 18, height: 18)
         let img = NSImage(size: size, flipped: false) { rect in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
             ctx.setAllowsAntialiasing(true)
             ctx.setShouldAntialias(true)
 
-            let center = CGPoint(x: rect.midX, y: rect.midY)
-            let pill = CGRect(x: -7.2, y: -3.2, width: 14.4, height: 6.4)
-            let radius: CGFloat = 3.2
+            let side: CGFloat = 8.4
+            let radius: CGFloat = 1.9
+            let dx: CGFloat = 2.95
+            let left = diamondPath(center: CGPoint(x: rect.midX - dx, y: rect.midY), side: side, radius: radius)
+            let right = diamondPath(center: CGPoint(x: rect.midX + dx, y: rect.midY), side: side, radius: radius)
 
-            let strokeColor = NSColor.black.withAlphaComponent(active ? 1.0 : 0.48).cgColor
-            ctx.setStrokeColor(strokeColor)
-            ctx.setLineWidth(active ? 1.75 : 1.45)
-
-            // First tilted loop (+45 deg)
-            ctx.saveGState()
-            ctx.translateBy(x: center.x, y: center.y)
-            ctx.rotate(by: .pi / 4)
-            let p1 = CGPath(roundedRect: pill, cornerWidth: radius, cornerHeight: radius, transform: nil)
-            ctx.addPath(p1)
-            ctx.strokePath()
-            ctx.restoreGState()
-
-            // Second interlocking loop (-45 deg)
-            ctx.saveGState()
-            ctx.translateBy(x: center.x, y: center.y)
-            ctx.rotate(by: -.pi / 4)
-            let p2 = CGPath(roundedRect: pill, cornerWidth: radius, cornerHeight: radius, transform: nil)
-            ctx.addPath(p2)
-            ctx.strokePath()
-            ctx.restoreGState()
-
-            // Crisp active center node dot when running
             if active {
+                // Solid left facet + stroked right glass facet, with crisp luminous cutout in the overlap window
+                ctx.saveGState()
+                let combined = CGMutablePath()
+                combined.addPath(left)
+                combined.addPath(right)
                 ctx.setFillColor(NSColor.black.cgColor)
-                ctx.fillEllipse(in: CGRect(x: center.x - 1.4, y: center.y - 1.4, width: 2.8, height: 2.8))
+                // Fill left minus right overlap using even-odd clip on left
+                ctx.addPath(left)
+                ctx.clip()
+                let mask = CGMutablePath()
+                mask.addRect(rect)
+                mask.addPath(right)
+                ctx.addPath(mask)
+                ctx.clip(using: .evenOdd)
+                ctx.fill(rect)
+                ctx.restoreGState()
+
+                // Right glazed facet crisp outline
+                ctx.setStrokeColor(NSColor.black.cgColor)
+                ctx.setLineWidth(1.55)
+                ctx.addPath(right)
+                ctx.strokePath()
+            } else {
+                // Stopped state: clean twin outlines at subtle opacity
+                ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.55).cgColor)
+                ctx.setLineWidth(1.35)
+                ctx.addPath(left)
+                ctx.strokePath()
+                ctx.addPath(right)
+                ctx.strokePath()
             }
             return true
         }
