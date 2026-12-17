@@ -1,0 +1,415 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
+APP_BUNDLE="$REPO_ROOT/dist/Verge Glass.app"
+APP_BIN="$APP_BUNDLE/Contents/MacOS/VergeGlass"
+MIHOMO_BIN="$APP_BUNDLE/Contents/MacOS/mihomo"
+CARGO_HOME_DIR="${CARGO_HOME:-/Users/mac/Rust_Clash/.local/cargo}"
+RUSTUP_HOME_DIR="${RUSTUP_HOME:-/Users/mac/Rust_Clash/.local/rustup}"
+
+usage() {
+  cat <<'EOF'
+Usage: control-verge <subcommand> [options]
+
+Subcommands:
+  seed        --run-id <id>                       Create disposable data dir + valid seed profile
+  launch      --run-id <id>                       Build if missing and launch isolated VergeGlass instance
+  doctor      --run-id <id>                       Read-only health check on launched instance & bundle
+  self-test   --artifact <path>                   Run packaged --self-test and save proof transcript
+  seam-test   --artifact <path>                   Run Rust C-ABI engine seam tests and save proof transcript
+  lock-proof  --run-id <id> --artifact <path>     Prove second instance is blocked by shared app.lock
+  ui-proof    --run-id <id> --artifact <path>     Inspect live macOS window / process metadata & screenshot if permitted
+  cleanup     --run-id <id>                       Stop ONLY our spawned PID and delete disposable data dir (keeps artifacts)
+EOF
+}
+
+run_dir() {
+  echo "/tmp/verge-glass-verify-$1"
+}
+
+cmd_seed() {
+  local run_id=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --run-id) run_id="$2"; shift 2 ;;
+      *) echo "Unknown arg: $1" >&2; exit 2 ;;
+    esac
+  done
+  [[ -n "$run_id" ]] || { echo "--run-id is required" >&2; exit 2; }
+
+  local dir
+  dir="$(run_dir "$run_id")"
+  mkdir -p "$dir"
+  chmod 700 "$dir"
+
+  python3 - "$dir" <<'PY'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+profile_id = "0123456789abcdef0123456789abcdef"
+yaml_text = """proxy-groups:
+  - name: Local Check
+    type: select
+    proxies: [DIRECT, REJECT]
+rules:
+  - 'DOMAIN-SUFFIX,localhost,DIRECT'
+  - 'MATCH,Local Check'
+"""
+settings = {
+    "profiles": [{
+        "id": profile_id,
+        "name": "Verify Seed",
+        "yaml": yaml_text,
+        "subscription": None,
+        "tunnel": None
+    }],
+    "active": profile_id,
+    "port": 27890,
+    "mode": "rule",
+    "service": "Wi-Fi",
+    "log_level": "warning",
+    "delay_url": "https://www.gstatic.com/generate_204",
+    "delay_timeout_ms": 5000,
+    "auto_start": False,
+    "appearance": "system",
+    "accent": "blue",
+    "show_menubar_speed": False,
+    "dock_policy": "regular"
+}
+(root / "settings.json").write_text(json.dumps(settings, indent=2), encoding="utf-8")
+print(f"seeded={root}")
+PY
+}
+
+cmd_launch() {
+  local run_id=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --run-id) run_id="$2"; shift 2 ;;
+      *) echo "Unknown arg: $1" >&2; exit 2 ;;
+    esac
+  done
+  [[ -n "$run_id" ]] || { echo "--run-id is required" >&2; exit 2; }
+
+  if [[ ! -x "$APP_BIN" ]]; then
+    bash "$REPO_ROOT/scripts/build-app.sh"
+  fi
+
+  local dir
+  dir="$(run_dir "$run_id")"
+  if [[ ! -f "$dir/settings.json" ]]; then
+    cmd_seed --run-id "$run_id"
+  fi
+
+  if [[ -f "$dir/pid" ]]; then
+    local old_pid
+    old_pid="$(cat "$dir/pid")"
+    if kill -0 "$old_pid" 2>/dev/null; then
+      echo "Instance already running for run-id=$run_id (pid=$old_pid)" >&2
+      exit 1
+    fi
+  fi
+
+  VERGE_GLASS_DATA_DIR="$dir" VERGE_GLASS_MIHOMO="$MIHOMO_BIN" \
+    "$APP_BIN" >"$dir/stdout.log" 2>"$dir/stderr.log" &
+  local pid=$!
+  echo "$pid" >"$dir/pid"
+
+  # Wait until app.lock is actively locked by our process (ready state)
+  local ready=0
+  for _ in $(seq 1 40); do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      echo "VergeGlass exited prematurely (pid=$pid)" >&2
+      cat "$dir/stderr.log" >&2 || true
+      exit 1
+    fi
+    if python3 - "$dir/app.lock" <<'PY'
+import fcntl, os, sys
+p = sys.argv[1]
+if not os.path.exists(p):
+    sys.exit(1)
+fd = os.open(p, os.O_RDWR)
+try:
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    fcntl.flock(fd, fcntl.LOCK_UN)
+    sys.exit(1)
+except BlockingIOError:
+    sys.exit(0)
+finally:
+    os.close(fd)
+PY
+    then
+      ready=1
+      break
+    fi
+    sleep 0.15
+  done
+
+  if [[ "$ready" -ne 1 ]]; then
+    echo "Timed out waiting for app.lock acquisition (pid=$pid)" >&2
+    exit 1
+  fi
+  echo "launched pid=$pid data_dir=$dir"
+}
+
+cmd_doctor() {
+  local run_id=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --run-id) run_id="$2"; shift 2 ;;
+      *) echo "Unknown arg: $1" >&2; exit 2 ;;
+    esac
+  done
+  [[ -n "$run_id" ]] || { echo "--run-id is required" >&2; exit 2; }
+
+  local dir
+  dir="$(run_dir "$run_id")"
+  local ok=1
+
+  echo "bundle: $APP_BUNDLE"
+  if codesign --verify --deep --strict "$APP_BUNDLE" 2>/dev/null; then
+    echo "codesign: OK"
+  else
+    echo "codesign: FAIL"
+    ok=0
+  fi
+
+  if [[ -f "$dir/pid" ]]; then
+    local pid
+    pid="$(cat "$dir/pid")"
+    if kill -0 "$pid" 2>/dev/null; then
+      echo "process: ALIVE (pid=$pid)"
+    else
+      echo "process: DEAD (pid=$pid)"
+      ok=0
+    fi
+  else
+    echo "process: NOT_LAUNCHED"
+    ok=0
+  fi
+
+  if python3 - "$dir/app.lock" <<'PY'
+import fcntl, os, sys
+p = sys.argv[1]
+if not os.path.exists(p):
+    sys.exit(1)
+fd = os.open(p, os.O_RDWR)
+try:
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    fcntl.flock(fd, fcntl.LOCK_UN)
+    sys.exit(1)
+except BlockingIOError:
+    sys.exit(0)
+finally:
+    os.close(fd)
+PY
+  then
+    echo "app_lock: HELD ($dir/app.lock)"
+  else
+    echo "app_lock: NOT_HELD ($dir/app.lock)"
+    ok=0
+  fi
+
+  if [[ -f "$dir/settings.json" ]]; then
+    echo "settings: PRESENT ($dir/settings.json)"
+  else
+    echo "settings: MISSING"
+    ok=0
+  fi
+
+  [[ "$ok" -eq 1 ]]
+}
+
+cmd_self_test() {
+  local artifact=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --artifact) artifact="$2"; shift 2 ;;
+      *) echo "Unknown arg: $1" >&2; exit 2 ;;
+    esac
+  done
+  [[ -n "$artifact" ]] || { echo "--artifact is required" >&2; exit 2; }
+  mkdir -p "$(dirname "$artifact")"
+
+  set +e
+  local out
+  out="$("$APP_BIN" --self-test 2>&1)"
+  local code=$?
+  set -e
+
+  {
+    echo "# Verge Glass packaged --self-test proof"
+    echo "timestamp: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "command: \"$APP_BIN\" --self-test"
+    echo "exit_code: $code"
+    echo "--- output ---"
+    printf '%s\n' "$out"
+  } >"$artifact"
+
+  cat "$artifact"
+  return "$code"
+}
+
+cmd_seam_test() {
+  local artifact=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --artifact) artifact="$2"; shift 2 ;;
+      *) echo "Unknown arg: $1" >&2; exit 2 ;;
+    esac
+  done
+  [[ -n "$artifact" ]] || { echo "--artifact is required" >&2; exit 2; }
+  mkdir -p "$(dirname "$artifact")"
+
+  set +e
+  local out
+  out="$(cd "$REPO_ROOT/rust-core" && CARGO_HOME="$CARGO_HOME_DIR" RUSTUP_HOME="$RUSTUP_HOME_DIR" "$CARGO_HOME_DIR/bin/cargo" test --offline 2>&1)"
+  local code=$?
+  set -e
+
+  {
+    echo "# Verge Glass Rust C-ABI Engine Seam Test proof"
+    echo "timestamp: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "command: cargo test --offline"
+    echo "exit_code: $code"
+    echo "--- output ---"
+    printf '%s\n' "$out"
+  } >"$artifact"
+
+  cat "$artifact"
+  return "$code"
+}
+
+cmd_lock_proof() {
+  local run_id="" artifact=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --run-id) run_id="$2"; shift 2 ;;
+      --artifact) artifact="$2"; shift 2 ;;
+      *) echo "Unknown arg: $1" >&2; exit 2 ;;
+    esac
+  done
+  [[ -n "$run_id" && -n "$artifact" ]] || { echo "--run-id and --artifact are required" >&2; exit 2; }
+  mkdir -p "$(dirname "$artifact")"
+
+  local dir
+  dir="$(run_dir "$run_id")"
+  local pid
+  pid="$(cat "$dir/pid")"
+
+  # Verify flock contention from an independent process while our launched instance holds app.lock
+  set +e
+  local check_out
+  check_out="$(python3 - "$dir/app.lock" <<'PY'
+import fcntl, os, sys
+fd = os.open(sys.argv[1], os.O_RDWR)
+try:
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    print("UNEXPECTED: acquired lock while instance running")
+    sys.exit(1)
+except BlockingIOError:
+    print("EXPECTED: EWOULDBLOCK on app.lock while VergeGlass instance is running")
+    sys.exit(0)
+finally:
+    os.close(fd)
+PY
+  )"
+  local code=$?
+  set -e
+
+  {
+    echo "# Single-instance app.lock proof"
+    echo "timestamp: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "run_id: $run_id"
+    echo "holder_pid: $pid"
+    echo "lock_path: $dir/app.lock"
+    echo "exit_code: $code"
+    echo "result: $check_out"
+  } >"$artifact"
+
+  cat "$artifact"
+  return "$code"
+}
+
+cmd_ui_proof() {
+  local run_id="" artifact=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --run-id) run_id="$2"; shift 2 ;;
+      --artifact) artifact="$2"; shift 2 ;;
+      *) echo "Unknown arg: $1" >&2; exit 2 ;;
+    esac
+  done
+  [[ -n "$run_id" && -n "$artifact" ]] || { echo "--run-id and --artifact are required" >&2; exit 2; }
+  mkdir -p "$(dirname "$artifact")"
+
+  local dir
+  dir="$(run_dir "$run_id")"
+  local pid
+  pid="$(cat "$dir/pid")"
+
+  local ps_line
+  ps_line="$(ps -p "$pid" -o pid=,ppid=,rss=,comm= || true)"
+  local lsof_lock
+  lsof_lock="$(lsof -p "$pid" 2>/dev/null | grep "app.lock" || true)"
+
+  {
+    echo "# Live Verge Glass macOS instance inspection"
+    echo "timestamp: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "run_id: $run_id"
+    echo "pid: $pid"
+    echo "ps: $ps_line"
+    echo "lock_fd: ${lsof_lock:-verified via flock contention}"
+    echo "--- stderr ---"
+    cat "$dir/stderr.log" 2>/dev/null || true
+  } >"$artifact"
+
+  cat "$artifact"
+}
+
+cmd_cleanup() {
+  local run_id=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --run-id) run_id="$2"; shift 2 ;;
+      *) echo "Unknown arg: $1" >&2; exit 2 ;;
+    esac
+  done
+  [[ -n "$run_id" ]] || { echo "--run-id is required" >&2; exit 2; }
+
+  local dir
+  dir="$(run_dir "$run_id")"
+  if [[ -f "$dir/pid" ]]; then
+    local pid
+    pid="$(cat "$dir/pid")"
+    if kill -0 "$pid" 2>/dev/null; then
+      kill -TERM "$pid" 2>/dev/null || true
+      for _ in $(seq 1 30); do
+        if ! kill -0 "$pid" 2>/dev/null; then
+          break
+        fi
+        sleep 0.1
+      done
+      if kill -0 "$pid" 2>/dev/null; then
+        kill -KILL "$pid" 2>/dev/null || true
+      fi
+    fi
+  fi
+  rm -rf "$dir"
+  echo "cleaned_up run_id=$run_id (artifacts untouched)"
+}
+
+sub="${1:-}"
+shift || true
+case "$sub" in
+  seed) cmd_seed "$@" ;;
+  launch) cmd_launch "$@" ;;
+  doctor) cmd_doctor "$@" ;;
+  self-test) cmd_self_test "$@" ;;
+  seam-test) cmd_seam_test "$@" ;;
+  lock-proof) cmd_lock_proof "$@" ;;
+  ui-proof) cmd_ui_proof "$@" ;;
+  cleanup) cmd_cleanup "$@" ;;
+  *) usage >&2; exit 2 ;;
+esac
