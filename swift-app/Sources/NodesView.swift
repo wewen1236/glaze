@@ -155,11 +155,11 @@ struct NodesView: View {
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: collapsed ? "chevron.right" : "chevron.down")
-                            .font(.caption.weight(.semibold))
+                            .font(GlazeType.secondary)
                             .foregroundStyle(.secondary)
-                            .frame(width: 12)
+                            .frame(width: 14)
                         Text(name)
-                            .font(.headline)
+                            .font(GlazeType.cardTitle)
                     }
                 }
                 .buttonStyle(.plain)
@@ -169,7 +169,7 @@ struct NodesView: View {
                     SemanticBadge(text: group.now, tint: .green)
                 }
                 Text("\(nodes.count) 个节点")
-                    .font(.caption.weight(.medium))
+                    .font(GlazeType.secondary)
                     .monospacedDigit()
                     .foregroundStyle(GlassInk.muted(colorScheme))
 
@@ -213,7 +213,7 @@ struct NodesView: View {
 
             if !collapsed {
                 LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 210, maximum: 320), spacing: 10)],
+                    columns: [GridItem(.adaptive(minimum: 225, maximum: 340), spacing: 10)],
                     spacing: 10
                 ) {
                     ForEach(nodes, id: \.self) { node in
@@ -243,16 +243,16 @@ struct NodesView: View {
                 HStack(spacing: 5) {
                     if selected {
                         Image(systemName: "checkmark.circle.fill")
-                            .font(.caption)
+                            .font(GlazeType.secondary)
                             .foregroundStyle(accent)
                     }
                     Text(node)
-                        .font(.callout.weight(selected ? .semibold : .regular))
+                        .font(selected ? GlazeType.bodySemibold : GlazeType.body)
                         .lineLimit(1)
                         .help(node)
                 }
                 Text(info?.type ?? "")
-                    .font(.caption2.weight(.medium))
+                    .font(GlazeType.secondary)
                     .foregroundStyle(GlassInk.muted(colorScheme))
                     .lineLimit(1)
             }

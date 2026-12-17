@@ -38,6 +38,42 @@ enum AppTab: String, CaseIterable, Identifiable {
     }
 }
 
+/// Apple Music macOS-calibrated semantic typography scale (zero cramped 10pt text in main views).
+enum GlazeType {
+    static let heroMetric = Font.system(size: 22, weight: .bold)
+    static let statusTitle = Font.system(size: 19, weight: .semibold)
+    static let sheetTitle = Font.system(size: 18, weight: .bold)
+    static let cardTitle = Font.system(size: 15.5, weight: .semibold)
+    static let sidebarItem = Font.system(size: 14, weight: .medium)
+    static let toolbarLabel = Font.system(size: 13.5, weight: .semibold)
+    static let toolbarInactive = Font.system(size: 13.5, weight: .medium)
+    static let body = Font.system(size: 13.5, weight: .regular)
+    static let bodyMedium = Font.system(size: 13.5, weight: .medium)
+    static let bodySemibold = Font.system(size: 13.5, weight: .semibold)
+    static let secondary = Font.system(size: 12.5, weight: .medium)
+    static let secondaryRegular = Font.system(size: 12.5, weight: .regular)
+    static let badge = Font.system(size: 11.5, weight: .semibold)
+    static let mono = Font.system(size: 13, weight: .medium, design: .monospaced)
+    static let monoSecondary = Font.system(size: 12.5, weight: .medium, design: .monospaced)
+    static let monoLog = Font.system(size: 12.5, weight: .regular, design: .monospaced)
+}
+
+/// Glaze signature Glacier Blue (download) + Aurora Cyan (upload) chart palette,
+/// tuned for high legibility on Light, Dark, and Liquid Glass surfaces.
+enum GlazeChartPalette {
+    static func download(_ scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color(red: 0.24, green: 0.65, blue: 1.00)
+            : Color(red: 0.04, green: 0.45, blue: 0.94)
+    }
+
+    static func upload(_ scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color(red: 0.20, green: 0.88, blue: 0.84)
+            : Color(red: 0.02, green: 0.64, blue: 0.72)
+    }
+}
+
 enum AccentPalette {
     static func color(for key: String) -> Color {
         switch key {
@@ -139,12 +175,124 @@ struct SemanticBadge: View {
 
     var body: some View {
         Text(text)
-            .font(.caption.weight(.semibold))
+            .font(GlazeType.badge)
             .monospacedDigit()
             .foregroundStyle(tint)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(tint.opacity(0.16), in: Capsule())
+            .padding(.horizontal, 9)
+            .padding(.vertical, 3.5)
+            .background(tint.opacity(0.15), in: Capsule())
+    }
+}
+
+/// 60fps exponential damping + 12% unit-hysteresis filter for live transfer rates:
+/// eliminates stiff 250ms teleporting, stops B/s <-> KiB/s flicker, and snaps cleanly to 0.0 B/s.
+final class SmoothRateFilter {
+    var displayed: Double = 0
+    var unitIndex: Int = 0
+    var recentPeak: Double = 0
+    var lastFrame: Date = .distantPast
+
+    private static let unitDivisors: [Double] = [
+        1.0,
+        1024.0,
+        1024.0 * 1024.0,
+        1024.0 * 1024.0 * 1024.0,
+        1024.0 * 1024.0 * 1024.0 * 1024.0,
+    ]
+    private static let unitLabels: [String] = ["B/s", "KiB/s", "MiB/s", "GiB/s", "TiB/s"]
+
+    func isSettled(target: Double) -> Bool {
+        if target <= 0.5 {
+            return displayed == 0
+        }
+        return abs(displayed - target) <= max(1.0, target * 0.002)
+    }
+
+    @discardableResult
+    func step(target: Double, now: Date) -> Double {
+        let dt: Double
+        if lastFrame == .distantPast {
+            dt = 1.0 / 60.0
+        } else {
+            dt = min(max(now.timeIntervalSince(lastFrame), 0.001), 0.08)
+        }
+        lastFrame = now
+        return step(target: target, dt: dt)
+    }
+
+    @discardableResult
+    func step(target: Double, dt: Double) -> Double {
+        let clampedTarget = max(0.0, target)
+        if clampedTarget > recentPeak {
+            recentPeak = clampedTarget
+        }
+        if clampedTarget <= 0.5 {
+            // Smooth brisk decay with crisp zero snap (~0.55s even from high bursts)
+            let decayTau = displayed > 256.0 ? 0.11 : 0.06
+            let alpha = 1.0 - exp(-dt / decayTau)
+            displayed += (0.0 - displayed) * alpha
+            let snapFloor = max(24.0, recentPeak * 0.004)
+            if displayed < snapFloor {
+                displayed = 0.0
+                recentPeak = 0.0
+                unitIndex = 0
+                return 0.0
+            }
+        } else {
+            let tau = clampedTarget > displayed ? 0.095 : 0.125
+            let alpha = 1.0 - exp(-dt / tau)
+            displayed += (clampedTarget - displayed) * alpha
+            if abs(displayed - clampedTarget) <= max(0.5, clampedTarget * 0.0015) {
+                displayed = clampedTarget
+            }
+        }
+
+        // 12% unit hysteresis deadband eliminates boundary flicker
+        while unitIndex < Self.unitDivisors.count - 1
+            && displayed >= Self.unitDivisors[unitIndex + 1] * 1.06
+        {
+            unitIndex += 1
+        }
+        while unitIndex > 0 && displayed < Self.unitDivisors[unitIndex] * 0.88 {
+            unitIndex -= 1
+        }
+        return displayed
+    }
+
+    func formatted() -> String {
+        let val = displayed / Self.unitDivisors[unitIndex]
+        return String(format: "%.1f %@", val, Self.unitLabels[unitIndex])
+    }
+}
+
+/// Silky 60fps damped rate text view that automatically pauses its TimelineView
+/// whenever settled or hidden (zero idle CPU).
+struct SmoothRateText: View {
+    let targetBytesPerSec: UInt64
+    let isActive: Bool
+    let font: Font
+    let color: Color
+
+    @ViewState private var filter = SmoothRateFilter()
+
+    var body: some View {
+        let target = Double(targetBytesPerSec)
+        let needsTick = isActive && !filter.isSettled(target: target)
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !needsTick)) { ctx in
+            let _ = filter.step(target: target, now: ctx.date)
+            Text(filter.formatted())
+                .font(font)
+                .monospacedDigit()
+                .foregroundStyle(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .onChange(of: targetBytesPerSec) { _, newVal in
+            if !isActive {
+                filter.displayed = Double(newVal)
+                filter.lastFrame = .distantPast
+            }
+        }
     }
 }
 

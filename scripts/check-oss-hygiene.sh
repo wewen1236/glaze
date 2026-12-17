@@ -52,6 +52,16 @@ else
   FAIL=1
 fi
 
+# 3. Verify Apple Music typography floor (zero cramped 10pt .caption2 in SwiftUI views).
+TINY_FONTS="$(grep -rn '\.font(\.caption2' swift-app/Sources/ || true)"
+if [[ -n "$TINY_FONTS" ]]; then
+  echo "FAIL: Found cramped 10pt .caption2 font in SwiftUI views:" >&2
+  printf '%s\n' "$TINY_FONTS" >&2
+  FAIL=1
+else
+  echo "OK: Apple Music typography floor verified (zero .caption2 in main views)."
+fi
+
 if [[ "$FAIL" -ne 0 ]]; then
   echo "==> OSS Hygiene Gate FAILED." >&2
   exit 1

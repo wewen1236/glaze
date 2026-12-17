@@ -93,7 +93,7 @@ struct RulesView: View {
             SemanticBadge(text: rule.type, tint: .secondary)
                 .frame(minWidth: 112, alignment: .leading)
             Text(rule.payload.isEmpty ? "（全部剩余流量）" : rule.payload)
-                .font(.callout.monospaced())
+                .font(GlazeType.mono)
                 .foregroundStyle(rule.payload.isEmpty ? .secondary : .primary)
                 .textSelection(.enabled)
                 .lineLimit(1)
@@ -101,7 +101,7 @@ struct RulesView: View {
             SemanticBadge(text: rule.proxy, tint: policyTint(rule.proxy))
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.vertical, 10)
     }
 
     private func policyTint(_ policy: String) -> Color {

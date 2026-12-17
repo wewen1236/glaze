@@ -1,176 +1,62 @@
 import SwiftUI
 
-/// Fritsch–Carlson (1980) Monotone Piecewise Cubic Hermite Spline.
-/// Mathematically guarantees:
-/// 1. Strictly increasing X (zero backward S-loops);
-/// 2. Zero overshoot above local maxima and zero undershoot below 0 (non-negative).
-struct MonotoneHermiteSpline {
-    struct Segment {
-        let x0: Double
-        let y0: Double
-        let x1: Double
-        let y1: Double
-        let m0: Double
-        let m1: Double
-
-        var cp1: (x: Double, y: Double) {
-            let h = x1 - x0
-            return (x0 + h / 3.0, y0 + m0 * h / 3.0)
-        }
-
-        var cp2: (x: Double, y: Double) {
-            let h = x1 - x0
-            return (x1 - h / 3.0, y1 - m1 * h / 3.0)
-        }
-
-        func evaluate(t: Double) -> (x: Double, y: Double) {
-            let u = min(max(t, 0.0), 1.0)
-            let h = x1 - x0
-            let u2 = u * u
-            let u3 = u2 * u
-            let h00 = 2 * u3 - 3 * u2 + 1
-            let h10 = u3 - 2 * u2 + u
-            let h01 = -2 * u3 + 3 * u2
-            let h11 = u3 - u2
-            let x = x0 + u * h
-            let y = h00 * y0 + h10 * h * m0 + h01 * y1 + h11 * h * m1
-            return (x, max(0.0, y))
-        }
+/// Codex-style crisp eased polyline builder:
+/// - Newly arriving samples ease in smoothly over 0.28s via cubic ease-out `1 - (1 - phase)^3`
+/// - Settled segments stay razor-sharp straight polylines (zero overshoot, zero backward loops, zero negative dips).
+struct CodexTrafficSeries {
+    struct Point {
+        let x: Double
+        let y: Double
     }
 
-    let segments: [Segment]
+    static let easeDuration: Double = 0.28
 
-    init(points: [(x: Double, y: Double)]) {
-        // Deduplicate & enforce strictly increasing x
-        var clean: [(x: Double, y: Double)] = []
-        clean.reserveCapacity(points.count)
-        for pt in points {
-            let clampedY = max(0.0, pt.y)
-            if let last = clean.last {
-                if pt.x <= last.x + 1e-6 {
-                    clean[clean.count - 1] = (last.x, clampedY)
-                } else {
-                    clean.append((pt.x, clampedY))
-                }
+    /// Compute normalized eased points in chart space (`x` in `startSec...nowSec`, `y >= 0`).
+    static func buildEasedPoints(
+        samples: [(t: Double, value: Double)],
+        nowSec: Double,
+        windowSeconds: Double
+    ) -> [Point] {
+        let startSec = nowSec - windowSeconds
+        var out: [Point] = []
+        out.reserveCapacity(samples.count + 1)
+        for sample in samples where sample.t >= startSec - 2.0 {
+            let targetY = max(0.0, sample.value)
+            let age = max(0.0, nowSec - sample.t)
+            let phase = min(age / easeDuration, 1.0)
+            let ease = 1.0 - pow(1.0 - phase, 3.0)
+            let prevY = out.last?.y ?? 0.0
+            let easedY = max(0.0, prevY + (targetY - prevY) * ease)
+            if let last = out.last, sample.t <= last.x + 1e-6 {
+                out[out.count - 1] = Point(x: last.x, y: easedY)
             } else {
-                clean.append((pt.x, clampedY))
+                out.append(Point(x: sample.t, y: easedY))
             }
         }
-
-        let n = clean.count
-        guard n >= 2 else {
-            self.segments = []
-            return
+        if let last = out.last, last.x < nowSec {
+            out.append(Point(x: nowSec, y: last.y))
         }
-
-        var h = [Double](repeating: 0, count: n - 1)
-        var delta = [Double](repeating: 0, count: n - 1)
-        for i in 0..<(n - 1) {
-            h[i] = clean[i + 1].x - clean[i].x
-            delta[i] = (clean[i + 1].y - clean[i].y) / h[i]
-        }
-
-        var m = [Double](repeating: 0, count: n)
-        m[0] = delta[0]
-        m[n - 1] = delta[n - 2]
-        if n > 2 {
-            for i in 1..<(n - 1) {
-                if delta[i - 1] * delta[i] <= 0.0 {
-                    // Local extremum or flat plateau: force horizontal tangent (zero overshoot!)
-                    m[i] = 0.0
-                } else {
-                    // Weighted harmonic mean for non-uniform spacing (Brodlie / Fritsch–Butland)
-                    let w1 = 2.0 * h[i] + h[i - 1]
-                    let w2 = h[i] + 2.0 * h[i - 1]
-                    m[i] = (w1 + w2) / (w1 / delta[i - 1] + w2 / delta[i])
-                }
-            }
-        }
-
-        // Enforce Fritsch–Carlson monotonicity constraints on every segment
-        for i in 0..<(n - 1) {
-            if abs(delta[i]) < 1e-12 {
-                m[i] = 0.0
-                m[i + 1] = 0.0
-            } else {
-                let a = m[i] / delta[i]
-                let b = m[i + 1] / delta[i]
-                if a < 0.0 { m[i] = 0.0 }
-                if b < 0.0 { m[i + 1] = 0.0 }
-                let a2 = m[i] / delta[i]
-                let b2 = m[i + 1] / delta[i]
-                let sumSq = a2 * a2 + b2 * b2
-                if sumSq > 9.0 {
-                    let tau = 3.0 / sqrt(sumSq)
-                    m[i] = tau * a2 * delta[i]
-                    m[i + 1] = tau * b2 * delta[i]
-                }
-            }
-        }
-
-        var segs: [Segment] = []
-        segs.reserveCapacity(n - 1)
-        for i in 0..<(n - 1) {
-            segs.append(
-                Segment(
-                    x0: clean[i].x,
-                    y0: clean[i].y,
-                    x1: clean[i + 1].x,
-                    y1: clean[i + 1].y,
-                    m0: m[i],
-                    m1: m[i + 1]
-                )
-            )
-        }
-        self.segments = segs
-    }
-
-    func strokePath(in rect: CGRect, xRange: ClosedRange<Double>, maxY: Double) -> Path {
-        var path = Path()
-        guard let first = segments.first else { return path }
-        let spanX = max(xRange.upperBound - xRange.lowerBound, 1e-6)
-        let spanY = max(maxY, 1.0)
-
-        func mapPoint(_ x: Double, _ y: Double) -> CGPoint {
-            let nx = (x - xRange.lowerBound) / spanX
-            let ny = min(max(y / spanY, 0.0), 1.0)
-            return CGPoint(
-                x: rect.minX + CGFloat(nx) * rect.width,
-                y: rect.maxY - CGFloat(ny) * rect.height
-            )
-        }
-
-        path.move(to: mapPoint(first.x0, first.y0))
-        for seg in segments {
-            let c1 = seg.cp1
-            let c2 = seg.cp2
-            path.addCurve(
-                to: mapPoint(seg.x1, seg.y1),
-                control1: mapPoint(c1.x, c1.y),
-                control2: mapPoint(c2.x, c2.y)
-            )
-        }
-        return path
+        return out
     }
 }
 
-private final class DampedCeiling {
+private final class DampedPeakScale {
     var current: Double = 1024.0
     var lastFrame: Date = .distantPast
 
     func step(target: Double, now: Date) -> Double {
-        let clampedTarget = max(target * 1.18, 1024.0)
+        let clamped = max(target * 1.12, 1024.0)
         if lastFrame == .distantPast {
-            current = clampedTarget
+            current = clamped
             lastFrame = now
             return current
         }
-        let dt = min(max(now.timeIntervalSince(lastFrame), 0.001), 0.1)
+        let dt = min(max(now.timeIntervalSince(lastFrame), 0.001), 0.08)
         lastFrame = now
-        // Fast rise when spike enters, smooth slow settle when spike exits
-        let speed = clampedTarget > current ? 12.0 : 2.6
-        let factor = 1.0 - exp(-speed * dt)
-        current += (clampedTarget - current) * factor
+        // Matches Codex's 0.32s smooth scale transition
+        let tau = clamped > current ? 0.14 : 0.32
+        let alpha = 1.0 - exp(-dt / tau)
+        current += (clamped - current) * alpha
         return max(current, 1024.0)
     }
 }
@@ -178,15 +64,15 @@ private final class DampedCeiling {
 struct TrafficCanvasView: View {
     @Environment(\.colorScheme) private var colorScheme
     let samples: [TrafficSample]
+    let totalDownload: UInt64
+    let totalUpload: UInt64
     let isRunning: Bool
     let isWindowVisible: Bool
-    let accentColor: Color
 
     @ViewState private var hoverX: CGFloat? = nil
-    @ViewState private var ceiling = DampedCeiling()
+    @ViewState private var peakScale = DampedPeakScale()
 
     private let windowSeconds: Double = 60.0
-    private let rightAxisWidth: CGFloat = 68.0
 
     private var rawPeak: UInt64 {
         let m = samples.map { max($0.upRate, $0.downRate) }.max() ?? 0
@@ -197,195 +83,194 @@ struct TrafficCanvasView: View {
         VStack(alignment: .leading, spacing: 10) {
             headerRow
             ZStack {
-                if samples.count < 2 {
-                    ContentUnavailableView {
-                        Label("暂无实时流量", systemImage: "waveform.path.ecg")
-                    } description: {
-                        Text(isRunning ? "正在采集亚秒级实时波形…" : "启动代理后显示 60fps 实时上下行波形")
+                if !isRunning {
+                    VStack(spacing: 10) {
+                        Image(systemName: "waveform.path.ecg")
+                            .font(.system(size: 28, weight: .medium))
+                            .foregroundStyle(GlassInk.muted(colorScheme))
+                        Text("启动代理后显示实时流量")
+                            .font(GlazeType.bodyMedium)
+                            .foregroundStyle(GlassInk.secondary(colorScheme))
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !isRunning || !isWindowVisible)) { timeline in
                         let now = timeline.date
-                        let maxY = ceiling.step(target: Double(rawPeak), now: now)
-                        chartCanvas(now: now, maxY: maxY)
+                        let scale = peakScale.step(target: Double(rawPeak), now: now)
+                        chartCanvas(now: now, scale: scale)
                     }
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 180, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, minHeight: 190, maxHeight: .infinity)
+            footerRow
         }
     }
 
     private var headerRow: some View {
-        HStack(spacing: 10) {
+        let downColor = GlazeChartPalette.download(colorScheme)
+        let upColor = GlazeChartPalette.upload(colorScheme)
+        return HStack(spacing: 14) {
             Text("实时流量")
-                .font(.headline)
+                .font(GlazeType.cardTitle)
                 .foregroundStyle(GlassInk.primary(colorScheme))
-            HStack(spacing: 10) {
-                HStack(spacing: 4) {
-                    Circle().fill(Color.green).frame(width: 6, height: 6)
-                    Text("下载").font(.caption.weight(.medium)).foregroundStyle(GlassInk.secondary(colorScheme))
+            HStack(spacing: 12) {
+                HStack(spacing: 5) {
+                    Circle().fill(downColor).frame(width: 7, height: 7)
+                    Text("下载")
+                        .font(GlazeType.secondary)
+                        .foregroundStyle(GlassInk.secondary(colorScheme))
                 }
-                HStack(spacing: 4) {
-                    Circle().fill(Color.blue).frame(width: 6, height: 6)
-                    Text("上传").font(.caption.weight(.medium)).foregroundStyle(GlassInk.secondary(colorScheme))
+                HStack(spacing: 5) {
+                    Circle().fill(upColor).frame(width: 7, height: 7)
+                    Text("上传")
+                        .font(GlazeType.secondary)
+                        .foregroundStyle(GlassInk.secondary(colorScheme))
                 }
             }
             Spacer()
             if isRunning {
-                Text("峰值 \(formatRate(rawPeak)) · 最近 60 秒")
-                    .font(.caption.weight(.medium))
+                Text("峰值 \(formatRate(rawPeak))")
+                    .font(GlazeType.secondary)
                     .monospacedDigit()
-                    .foregroundStyle(GlassInk.secondary(colorScheme))
-            } else {
-                Text("最近 60 秒")
-                    .font(.caption.weight(.medium))
                     .foregroundStyle(GlassInk.secondary(colorScheme))
             }
         }
     }
 
-    private func chartCanvas(now: Date, maxY: Double) -> some View {
+    private var footerRow: some View {
+        HStack {
+            Text("累计下载 \(formatBytes(totalDownload))   ·   累计上传 \(formatBytes(totalUpload))")
+                .font(GlazeType.secondary)
+                .monospacedDigit()
+                .foregroundStyle(GlassInk.muted(colorScheme))
+            Spacer()
+            Text("最近 60 秒")
+                .font(GlazeType.secondary)
+                .foregroundStyle(GlassInk.muted(colorScheme))
+        }
+    }
+
+    private func chartCanvas(now: Date, scale: Double) -> some View {
         let nowSec = now.timeIntervalSince1970
         let startSec = nowSec - windowSeconds
-        let xRange = startSec...nowSec
+        let downColor = GlazeChartPalette.download(colorScheme)
+        let upColor = GlazeChartPalette.upload(colorScheme)
 
-        // Keep points slightly before startSec so left edge stays smoothly anchored
-        let relevant = samples.filter { $0.timestamp.timeIntervalSince1970 >= startSec - 2.0 }
-        var downPts: [(x: Double, y: Double)] = relevant.map {
-            ($0.timestamp.timeIntervalSince1970, Double($0.downRate))
-        }
-        var upPts: [(x: Double, y: Double)] = relevant.map {
-            ($0.timestamp.timeIntervalSince1970, Double($0.upRate))
-        }
-        if let lastD = downPts.last, lastD.x < nowSec {
-            downPts.append((nowSec, lastD.y))
-        }
-        if let lastU = upPts.last, lastU.x < nowSec {
-            upPts.append((nowSec, lastU.y))
-        }
-
-        let downSpline = MonotoneHermiteSpline(points: downPts)
-        let upSpline = MonotoneHermiteSpline(points: upPts)
+        let downSamples = samples.map { ($0.timestamp.timeIntervalSince1970, Double($0.downRate)) }
+        let upSamples = samples.map { ($0.timestamp.timeIntervalSince1970, Double($0.upRate)) }
+        let downPts = CodexTrafficSeries.buildEasedPoints(samples: downSamples, nowSec: nowSec, windowSeconds: windowSeconds)
+        let upPts = CodexTrafficSeries.buildEasedPoints(samples: upSamples, nowSec: nowSec, windowSeconds: windowSeconds)
 
         return GeometryReader { geo in
             let plotRect = CGRect(
                 x: 2,
-                y: 8,
-                width: max(10, geo.size.width - rightAxisWidth - 6),
-                height: max(10, geo.size.height - 16)
+                y: 6,
+                width: max(12, geo.size.width - 6),
+                height: max(12, geo.size.height - 12)
             )
+
+            let mapX: (Double) -> CGFloat = { t in
+                let frac = (t - startSec) / windowSeconds
+                return plotRect.minX + CGFloat(frac) * plotRect.width
+            }
+            let mapY: (Double) -> CGFloat = { val in
+                let frac = min(max(val / scale, 0.0), 1.0)
+                return plotRect.maxY - 3.0 - CGFloat(frac) * (plotRect.height - 10.0)
+            }
 
             let hovered: TrafficSample? = {
                 guard let hx = hoverX, hx >= plotRect.minX, hx <= plotRect.maxX else { return nil }
-                let frac = Double((hx - plotRect.minX) / plotRect.width)
-                let targetSec = startSec + frac * windowSeconds
-                return relevant.min {
-                    abs($0.timestamp.timeIntervalSince1970 - targetSec)
-                        < abs($1.timestamp.timeIntervalSince1970 - targetSec)
+                let closest = samples.min {
+                    abs(mapX($0.timestamp.timeIntervalSince1970) - hx)
+                        < abs(mapX($1.timestamp.timeIntervalSince1970) - hx)
                 }
+                guard let closest else { return nil }
+                let dist = abs(mapX(closest.timestamp.timeIntervalSince1970) - hx)
+                return dist < plotRect.width / 24.0 ? closest : nil
             }()
 
-            ZStack(alignment: .topLeading) {
-                Canvas { ctx, size in
-                    // 1. Subtle horizontal gridlines + right Y-axis labels
-                    let ticks = [0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0]
-                    for frac in ticks {
-                        let y = plotRect.maxY - CGFloat(frac) * plotRect.height
-                        var grid = Path()
-                        grid.move(to: CGPoint(x: plotRect.minX, y: y))
-                        grid.addLine(to: CGPoint(x: plotRect.maxX, y: y))
-                        ctx.stroke(
-                            grid,
-                            with: .color(Color.primary.opacity(frac == 0 ? 0.14 : 0.07)),
-                            style: StrokeStyle(lineWidth: 1, dash: frac == 0 ? [] : [3, 4])
-                        )
+            ZStack(alignment: .bottomLeading) {
+                Canvas { ctx, _ in
+                    // 1. Codex-style subtle horizontal + vertical gridlines
+                    let gridColor = colorScheme == .dark
+                        ? Color.white.opacity(0.08)
+                        : Color.black.opacity(0.07)
+                    let baseLineColor = colorScheme == .dark
+                        ? Color.white.opacity(0.14)
+                        : Color.black.opacity(0.12)
 
-                        let labelVal = UInt64(max(0.0, maxY * frac))
-                        let txt = Text(formatRate(labelVal))
-                            .font(.caption2.weight(.medium).monospacedDigit())
-                            .foregroundStyle(GlassInk.secondary(colorScheme))
-                        ctx.draw(
-                            txt,
-                            at: CGPoint(x: size.width - 2, y: y),
-                            anchor: .trailing
-                        )
+                    for row in 0...4 {
+                        let y = plotRect.minY + CGFloat(row) * plotRect.height / 4.0
+                        var line = Path()
+                        line.move(to: CGPoint(x: plotRect.minX, y: y))
+                        line.addLine(to: CGPoint(x: plotRect.maxX, y: y))
+                        ctx.stroke(line, with: .color(row == 4 ? baseLineColor : gridColor), lineWidth: 1)
+                    }
+                    for col in 1...5 {
+                        let x = plotRect.minX + CGFloat(col) * plotRect.width / 6.0
+                        var vline = Path()
+                        vline.move(to: CGPoint(x: x, y: plotRect.minY))
+                        vline.addLine(to: CGPoint(x: x, y: plotRect.maxY))
+                        ctx.stroke(vline, with: .color(gridColor), lineWidth: 1)
                     }
 
-                    // 2. Clip waveforms strictly inside plot bounds
+                    // 2. Clipped Codex-style polyline + per-vertex peak-hugging vertical gradient strip + luminous tip dots
                     ctx.drawLayer { layer in
-                        layer.clip(to: Path(plotRect.insetBy(dx: 0, dy: -2)))
+                        layer.clip(to: Path(plotRect.insetBy(dx: -1, dy: -4)))
 
-                        drawSeries(
+                        drawCodexSeries(
                             ctx: &layer,
-                            spline: upSpline,
-                            rect: plotRect,
-                            xRange: xRange,
-                            maxY: maxY,
-                            color: Color.blue,
-                            lineWidth: 1.8,
-                            fillTopAlpha: 0.14
+                            points: upPts,
+                            plotRect: plotRect,
+                            mapX: mapX,
+                            mapY: mapY,
+                            color: upColor,
+                            fillAlpha: colorScheme == .dark ? 0.28 : 0.20
                         )
-                        drawSeries(
+                        drawCodexSeries(
                             ctx: &layer,
-                            spline: downSpline,
-                            rect: plotRect,
-                            xRange: xRange,
-                            maxY: maxY,
-                            color: Color.green,
-                            lineWidth: 2.1,
-                            fillTopAlpha: 0.24
+                            points: downPts,
+                            plotRect: plotRect,
+                            mapX: mapX,
+                            mapY: mapY,
+                            color: downColor,
+                            fillAlpha: colorScheme == .dark ? 0.34 : 0.24
                         )
-
-                        // Live right-edge glowing beacons
-                        if let lastD = downPts.last {
-                            let y = plotRect.maxY - CGFloat(min(max(lastD.y / maxY, 0), 1)) * plotRect.height
-                            let pt = CGPoint(x: plotRect.maxX - 1, y: y)
-                            layer.fill(
-                                Path(ellipseIn: CGRect(x: pt.x - 5, y: pt.y - 5, width: 10, height: 10)),
-                                with: .color(Color.green.opacity(0.28))
-                            )
-                            layer.fill(
-                                Path(ellipseIn: CGRect(x: pt.x - 2.6, y: pt.y - 2.6, width: 5.2, height: 5.2)),
-                                with: .color(Color.green)
-                            )
-                        }
                     }
 
-                    // 3. Hover crosshair
+                    // 3. Crisp vertical hover crosshair
                     if let hovered {
-                        let frac = (hovered.timestamp.timeIntervalSince1970 - startSec) / windowSeconds
-                        if frac >= 0 && frac <= 1 {
-                            let x = plotRect.minX + CGFloat(frac) * plotRect.width
+                        let x = mapX(hovered.timestamp.timeIntervalSince1970)
+                        if x >= plotRect.minX && x <= plotRect.maxX {
                             var vline = Path()
                             vline.move(to: CGPoint(x: x, y: plotRect.minY))
                             vline.addLine(to: CGPoint(x: x, y: plotRect.maxY))
                             ctx.stroke(
                                 vline,
-                                with: .color(Color.secondary.opacity(0.55)),
-                                style: StrokeStyle(lineWidth: 1, dash: [3, 3])
+                                with: .color(GlassInk.secondary(colorScheme).opacity(0.65)),
+                                lineWidth: 1.0
                             )
                         }
                     }
                 }
 
-                // Floating Liquid Glass hover readout pill
+                // Floating Liquid Glass hover readout pill (positioned bottom-left like Codex)
                 if let hovered {
                     let ago = max(0, Int(now.timeIntervalSince(hovered.timestamp)))
-                    HStack(spacing: 8) {
-                        Text("\(ago)s 前")
-                            .foregroundStyle(.secondary)
+                    HStack(spacing: 10) {
+                        Text("\(ago) 秒前")
+                            .foregroundStyle(GlassInk.secondary(colorScheme))
                         Text("↓ \(formatRate(hovered.downRate))")
-                            .foregroundStyle(.green)
+                            .foregroundStyle(downColor)
                         Text("↑ \(formatRate(hovered.upRate))")
-                            .foregroundStyle(.blue)
+                            .foregroundStyle(upColor)
                     }
-                    .font(.caption.weight(.medium))
+                    .font(GlazeType.secondary)
                     .monospacedDigit()
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
                     .glassEffect(.regular, in: .capsule)
-                    .padding(.top, 6)
+                    .padding(.bottom, 8)
                     .padding(.leading, 8)
                     .allowsHitTesting(false)
                 }
@@ -402,41 +287,64 @@ struct TrafficCanvasView: View {
         }
     }
 
-    private func drawSeries(
+    /// Reproduces Codex's crisp polyline + per-segment peak-hugging vertical gradient (`strip`) + luminous tip dot.
+    private func drawCodexSeries(
         ctx: inout GraphicsContext,
-        spline: MonotoneHermiteSpline,
-        rect: CGRect,
-        xRange: ClosedRange<Double>,
-        maxY: Double,
+        points: [CodexTrafficSeries.Point],
+        plotRect: CGRect,
+        mapX: (Double) -> CGFloat,
+        mapY: (Double) -> CGFloat,
         color: Color,
-        lineWidth: CGFloat,
-        fillTopAlpha: Double
+        fillAlpha: Double
     ) {
-        let stroke = spline.strokePath(in: rect, xRange: xRange, maxY: maxY)
-        guard !stroke.isEmpty, let first = spline.segments.first, let last = spline.segments.last else {
-            return
-        }
-        let spanX = max(xRange.upperBound - xRange.lowerBound, 1e-6)
-        let xStart = rect.minX + CGFloat((first.x0 - xRange.lowerBound) / spanX) * rect.width
-        let xEnd = rect.minX + CGFloat((last.x1 - xRange.lowerBound) / spanX) * rect.width
+        guard points.count >= 2 else { return }
+        let cgPts = points.map { CGPoint(x: mapX($0.x), y: mapY($0.y)) }
+        let floorY = plotRect.maxY - 1.0
 
-        var area = stroke
-        area.addLine(to: CGPoint(x: xEnd, y: rect.maxY))
-        area.addLine(to: CGPoint(x: xStart, y: rect.maxY))
-        area.closeSubpath()
-
-        ctx.fill(
-            area,
-            with: .linearGradient(
-                Gradient(colors: [color.opacity(fillTopAlpha), color.opacity(0.0)]),
-                startPoint: CGPoint(x: rect.midX, y: rect.minY),
-                endPoint: CGPoint(x: rect.midX, y: rect.maxY)
+        // Per-segment vertical gradient strip hugging each local peak height
+        for i in 0..<(cgPts.count - 1) {
+            let a = cgPts[i]
+            let b = cgPts[i + 1]
+            let topY = min(a.y, b.y)
+            if floorY - topY < 0.5 { continue }
+            var quad = Path()
+            quad.move(to: a)
+            quad.addLine(to: b)
+            quad.addLine(to: CGPoint(x: b.x, y: floorY))
+            quad.addLine(to: CGPoint(x: a.x, y: floorY))
+            quad.closeSubpath()
+            ctx.fill(
+                quad,
+                with: .linearGradient(
+                    Gradient(colors: [color.opacity(fillAlpha), color.opacity(0.0)]),
+                    startPoint: CGPoint(x: (a.x + b.x) * 0.5, y: topY),
+                    endPoint: CGPoint(x: (a.x + b.x) * 0.5, y: floorY)
+                )
             )
-        )
+        }
+
+        // Crisp 2.0pt straight-segment polyline
+        var stroke = Path()
+        stroke.move(to: cgPts[0])
+        for pt in cgPts.dropFirst() {
+            stroke.addLine(to: pt)
+        }
         ctx.stroke(
             stroke,
             with: .color(color),
-            style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
+            style: StrokeStyle(lineWidth: 2.0, lineCap: .round, lineJoin: .round)
         )
+
+        // Luminous right-edge tip dot (both download and upload!)
+        if let tip = cgPts.last {
+            ctx.fill(
+                Path(ellipseIn: CGRect(x: tip.x - 6.0, y: tip.y - 6.0, width: 12.0, height: 12.0)),
+                with: .color(color.opacity(0.24))
+            )
+            ctx.fill(
+                Path(ellipseIn: CGRect(x: tip.x - 2.8, y: tip.y - 2.8, width: 5.6, height: 5.6)),
+                with: .color(color)
+            )
+        }
     }
 }

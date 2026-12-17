@@ -113,24 +113,24 @@ struct ConnectionsView: View {
         let isUdp = conn.metadata.network.lowercased() == "udp"
         return HStack(spacing: 12) {
             SemanticBadge(text: conn.metadata.network.uppercased(), tint: isUdp ? .orange : .blue)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(host)
-                    .font(.callout.weight(.medium))
+                    .font(GlazeType.bodyMedium)
                     .lineLimit(1)
                     .help(host)
                 Text("\(conn.rule)  ·  \(conn.chains.joined(separator: " → "))")
-                    .font(.caption)
+                    .font(GlazeType.secondary)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Spacer()
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Text("↓ \(formatBytes(conn.download))")
-                    .font(.caption)
+                    .font(GlazeType.secondary)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                 Text("↑ \(formatBytes(conn.upload))")
-                    .font(.caption)
+                    .font(GlazeType.secondary)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
@@ -140,6 +140,6 @@ struct ConnectionsView: View {
             .controlSize(.small)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 9)
+        .padding(.vertical, 10)
     }
 }

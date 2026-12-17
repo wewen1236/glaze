@@ -100,7 +100,7 @@ struct MainView: View {
                     .font(.system(size: 34, weight: .semibold))
                     .foregroundStyle(AccentPalette.color(for: store.settings.accent))
                 Text("松开以导入 Mihomo YAML 配置")
-                    .font(.headline)
+                    .font(GlazeType.cardTitle)
                     .foregroundStyle(GlassInk.primary(colorScheme))
             }
             .padding(.horizontal, 28)
@@ -115,64 +115,67 @@ struct MainView: View {
             Label {
                 HStack {
                     Text(tab.title)
+                        .font(GlazeType.sidebarItem)
                     Spacer()
                     if tab == .connections && store.telemetry.connection_count > 0 {
                         Text("\(store.telemetry.connection_count)")
-                            .font(.caption2.weight(.semibold))
+                            .font(GlazeType.badge)
                             .monospacedDigit()
                             .foregroundStyle(GlassInk.secondary(colorScheme))
                     } else if tab == .rules && !store.rules.isEmpty {
                         Text("\(store.rules.count)")
-                            .font(.caption2.weight(.medium))
+                            .font(GlazeType.badge)
                             .monospacedDigit()
                             .foregroundStyle(GlassInk.muted(colorScheme))
                     }
                 }
             } icon: {
                 Image(systemName: tab.symbol)
+                    .font(.system(size: 14, weight: .medium))
             }
+            .padding(.vertical, 2)
             .tag(tab)
             .accessibilityIdentifier("nav-\(tab.rawValue)")
         }
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
         .safeAreaInset(edge: .bottom) {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 5) {
                 Divider()
-                HStack(spacing: 6) {
+                HStack(spacing: 7) {
                     Circle()
                         .fill(
                             store.status.drift_alert != nil
                                 ? Color.orange
                                 : (store.status.isRunning ? Color.green : Color.secondary.opacity(0.45))
                         )
-                        .frame(width: 7, height: 7)
+                        .frame(width: 8, height: 8)
                     Text("Mihomo Core")
-                        .font(.caption.weight(.semibold))
+                        .font(GlazeType.bodySemibold)
                         .foregroundStyle(GlassInk.primary(colorScheme))
                 }
                 Text(store.status.running_version ?? "内核已停止")
-                    .font(.caption2.weight(.medium))
+                    .font(GlazeType.secondary)
                     .foregroundStyle(GlassInk.secondary(colorScheme))
                     .lineLimit(1)
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
     private var pageTitleCapsule: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 7) {
             Image(systemName: store.selectedTab.symbol)
-                .font(.callout.weight(.semibold))
+                .font(GlazeType.toolbarLabel)
                 .foregroundStyle(AccentPalette.color(for: store.settings.accent))
             Text(store.selectedTab.title)
-                .font(.callout.weight(.semibold))
+                .font(GlazeType.toolbarLabel)
                 .foregroundStyle(GlassInk.primary(colorScheme))
         }
-        .padding(.horizontal, 14)
-        .frame(height: 32)
+        .padding(.horizontal, 15)
+        .frame(height: 34)
         .glassEffect(.regular, in: .capsule)
         .accessibilityIdentifier("page-header-title")
     }
@@ -186,10 +189,10 @@ struct MainView: View {
                     store.setMode(key)
                 } label: {
                     Text(label)
-                        .font(.callout.weight(selected ? .semibold : .medium))
+                        .font(selected ? GlazeType.toolbarLabel : GlazeType.toolbarInactive)
                         .foregroundStyle(selected ? GlassInk.primary(colorScheme) : GlassInk.secondary(colorScheme))
-                        .padding(.horizontal, 14)
-                        .frame(height: 26)
+                        .padding(.horizontal, 15)
+                        .frame(height: 28)
                         .background {
                             if selected {
                                 Capsule()
@@ -204,7 +207,7 @@ struct MainView: View {
             }
         }
         .padding(.horizontal, 3)
-        .frame(height: 32)
+        .frame(height: 34)
         .glassEffect(.regular.interactive(), in: .capsule)
         .animation(.snappy(duration: 0.2), value: store.settings.mode)
         .accessibilityIdentifier("mode-picker")
@@ -257,13 +260,13 @@ struct MainView: View {
             Image(systemName: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                 .foregroundStyle(isError ? .red : .green)
             Text(message)
-                .font(.callout)
+                .font(GlazeType.bodyMedium)
                 .lineLimit(2)
             Button {
                 store.dismissToast()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.caption.weight(.semibold))
+                    .font(GlazeType.badge)
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)

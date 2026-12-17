@@ -82,9 +82,12 @@ struct MenuBarLabelView: View {
                 Image(nsImage: store.status.isRunning ? GlazeMenuBarGlyph.runningImage : GlazeMenuBarGlyph.stoppedImage)
             }
             if store.settings.show_menubar_speed && store.status.isRunning {
-                Text(formatRate(store.telemetry.down_rate))
-                    .font(.caption2)
-                    .monospacedDigit()
+                SmoothRateText(
+                    targetBytesPerSec: store.telemetry.down_rate,
+                    isActive: true,
+                    font: .system(size: 11.5, weight: .medium),
+                    color: .primary
+                )
             }
         }
     }
@@ -92,6 +95,7 @@ struct MenuBarLabelView: View {
 
 struct MenuBarPopoverView: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -108,14 +112,14 @@ struct MenuBarPopoverView: View {
                             )
                             .frame(width: 8, height: 8)
                         Text(store.status.isRunning ? "Glaze 运行中" : "Glaze 已停止")
-                            .font(.headline)
+                            .font(GlazeType.cardTitle)
                     }
                     Text(
                         store.status.isRunning
                             ? "127.0.0.1:\(store.status.active_port ?? store.settings.port)"
                             : (store.settings.activeProfile?.name ?? "尚未选择配置")
                     )
-                    .font(.caption.monospaced())
+                    .font(GlazeType.monoSecondary)
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                 }
@@ -160,37 +164,42 @@ struct MenuBarPopoverView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
 
-            // Live tabular rates
+            // Live tabular smooth rates
             HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text("↓ 下载")
-                        .font(.caption2)
+                        .font(GlazeType.badge)
                         .foregroundStyle(.secondary)
-                    Text(formatRate(store.telemetry.down_rate))
-                        .font(.callout.weight(.semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(.green)
+                    SmoothRateText(
+                        targetBytesPerSec: store.telemetry.down_rate,
+                        isActive: store.status.isRunning,
+                        font: GlazeType.bodySemibold,
+                        color: GlazeChartPalette.download(colorScheme)
+                    )
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text("↑ 上传")
-                        .font(.caption2)
+                        .font(GlazeType.badge)
                         .foregroundStyle(.secondary)
-                    Text(formatRate(store.telemetry.up_rate))
-                        .font(.callout.weight(.semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(.blue)
+                    SmoothRateText(
+                        targetBytesPerSec: store.telemetry.up_rate,
+                        isActive: store.status.isRunning,
+                        font: GlazeType.bodySemibold,
+                        color: GlazeChartPalette.upload(colorScheme)
+                    )
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text("连接")
-                        .font(.caption2)
+                        .font(GlazeType.badge)
                         .foregroundStyle(.secondary)
                     Text("\(store.telemetry.connection_count)")
-                        .font(.callout.weight(.semibold))
+                        .font(GlazeType.bodySemibold)
                         .monospacedDigit()
+                        .contentTransition(.numericText(value: Double(store.telemetry.connection_count)))
                 }
             }
             .padding(10)
@@ -199,7 +208,7 @@ struct MenuBarPopoverView: View {
             // Quick toggle: System Proxy
             HStack {
                 Label("系统代理（\(store.settings.service)）", systemImage: "globe")
-                    .font(.callout)
+                    .font(GlazeType.bodyMedium)
                 Spacer()
                 Toggle(
                     "",
@@ -225,11 +234,11 @@ struct MenuBarPopoverView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text(group.name)
-                            .font(.caption.weight(.semibold))
+                            .font(GlazeType.secondary)
                             .foregroundStyle(.secondary)
                         Spacer()
                         Text(group.proxy.now)
-                            .font(.caption)
+                            .font(GlazeType.secondary)
                             .foregroundStyle(.green)
                             .lineLimit(1)
                     }
@@ -242,16 +251,16 @@ struct MenuBarPopoverView: View {
                                 } label: {
                                     HStack {
                                         Image(systemName: selected ? "checkmark" : "")
-                                            .font(.caption2.weight(.bold))
-                                            .frame(width: 12)
+                                            .font(GlazeType.badge)
+                                            .frame(width: 14)
                                             .foregroundStyle(AccentPalette.color(for: store.settings.accent))
                                         Text(node)
-                                            .font(.callout)
+                                            .font(GlazeType.body)
                                             .lineLimit(1)
                                         Spacer()
                                         if let delay = store.proxies[node]?.lastDelay {
                                             Text(delay == 0 ? "超时" : "\(delay) ms")
-                                                .font(.caption2)
+                                                .font(GlazeType.badge)
                                                 .monospacedDigit()
                                                 .foregroundStyle(
                                                     delay == 0 ? .red : (delay < 150 ? .green : (delay <= 400 ? .orange : .red))

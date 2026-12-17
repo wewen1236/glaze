@@ -101,7 +101,7 @@ struct SettingsView: View {
                 if store.settings.background_mode == "preset" {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("精选弥散渐变预设")
-                            .font(.caption)
+                            .font(GlazeType.secondary)
                             .foregroundStyle(.secondary)
                         HStack(spacing: 10) {
                             ForEach(BackgroundPreset.allCases) { preset in
@@ -129,7 +129,7 @@ struct SettingsView: View {
                                                 )
                                         )
                                         Text(preset.title)
-                                            .font(.caption2)
+                                            .font(GlazeType.badge)
                                             .foregroundStyle(selected ? .primary : .secondary)
                                     }
                                 }
@@ -145,11 +145,11 @@ struct SettingsView: View {
                         HStack(spacing: 8) {
                             if let path = store.settings.background_image {
                                 Text(URL(fileURLWithPath: path).lastPathComponent)
-                                    .font(.caption.monospaced())
+                                    .font(GlazeType.monoSecondary)
                                     .foregroundStyle(.secondary)
                             } else {
                                 Text("尚未选择图片")
-                                    .font(.caption.weight(.medium))
+                                    .font(GlazeType.secondary)
                                     .foregroundStyle(GlassInk.muted(colorScheme))
                             }
                             Button("选择图片…") {
@@ -176,10 +176,10 @@ struct SettingsView: View {
                                 step: 1
                             )
                             Text("\(Int(store.settings.background_blur)) pt")
-                                .font(.caption)
+                                .font(GlazeType.secondary)
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
-                                .frame(width: 42, alignment: .trailing)
+                                .frame(width: 46, alignment: .trailing)
                         }
                     } label: {
                         Text("背景模糊度")
@@ -196,10 +196,10 @@ struct SettingsView: View {
                                 step: 0.02
                             )
                             Text("\(Int(store.settings.background_scrim * 100))%")
-                                .font(.caption)
+                                .font(GlazeType.secondary)
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
-                                .frame(width: 42, alignment: .trailing)
+                                .frame(width: 46, alignment: .trailing)
                         }
                     } label: {
                         Text("护眼遮罩强度")
@@ -216,10 +216,10 @@ struct SettingsView: View {
                                 step: 0.02
                             )
                             Text("\(Int(store.settings.card_opacity * 100))%")
-                                .font(.caption)
+                                .font(GlazeType.secondary)
                                 .monospacedDigit()
                                 .foregroundStyle(.secondary)
-                                .frame(width: 42, alignment: .trailing)
+                                .frame(width: 46, alignment: .trailing)
                         }
                     } label: {
                         Text("卡片乳白度（越低越通透）")
@@ -227,7 +227,7 @@ struct SettingsView: View {
 
                     HStack {
                         Text("卡片采用 macOS 26 原生 Liquid Glass 实时模糊，并按壁纸亮度自动校准遮罩，确保文字清晰。")
-                            .font(.caption2)
+                            .font(GlazeType.secondary)
                             .foregroundStyle(.secondary)
                         Spacer()
                         Button("恢复极省内存纯底色") {
@@ -339,7 +339,7 @@ struct SettingsView: View {
                 LabeledContent("配置与日志目录") {
                     HStack(spacing: 8) {
                         Text(store.status.data_dir)
-                            .font(.caption.monospaced())
+                            .font(GlazeType.monoSecondary)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.middle)

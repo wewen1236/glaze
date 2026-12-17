@@ -18,6 +18,10 @@ struct OverviewView: View {
         "export https_proxy=http://127.0.0.1:\(activePort) http_proxy=http://127.0.0.1:\(activePort) all_proxy=socks5://127.0.0.1:\(activePort)"
     }
 
+    private var isLiveVisible: Bool {
+        store.isMainWindowVisible && store.selectedTab == .overview
+    }
+
     var body: some View {
         GeometryReader { geo in
             ScrollView {
@@ -32,12 +36,13 @@ struct OverviewView: View {
                     kpiStrip
                     TrafficCanvasView(
                         samples: store.trafficHistory,
+                        totalDownload: store.telemetry.download,
+                        totalUpload: store.telemetry.upload,
                         isRunning: store.status.isRunning,
-                        isWindowVisible: store.isMainWindowVisible && store.selectedTab == .overview,
-                        accentColor: AccentPalette.color(for: store.settings.accent)
+                        isWindowVisible: isLiveVisible
                     )
                     .opaqueCard()
-                    .frame(minHeight: 230, maxHeight: .infinity)
+                    .frame(minHeight: 240, maxHeight: .infinity)
                     quickControlsRow
                 }
                 .padding(20)
@@ -49,14 +54,14 @@ struct OverviewView: View {
     private var quickStartBanner: some View {
         HStack(spacing: 14) {
             Image(systemName: "sparkles")
-                .font(.title2)
+                .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(AccentPalette.color(for: store.settings.accent))
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text("快速开始使用 Glaze")
-                    .font(.headline)
+                    .font(GlazeType.cardTitle)
                     .foregroundStyle(GlassInk.primary(colorScheme))
                 Text("直接拖拽 .yaml / .yml 文件到此窗口，或一键导入本地配置 / 剪贴板 HTTPS 订阅链接。")
-                    .font(.caption.weight(.medium))
+                    .font(GlazeType.secondary)
                     .foregroundStyle(GlassInk.secondary(colorScheme))
             }
             Spacer()
@@ -72,7 +77,6 @@ struct OverviewView: View {
                 }
             }
             .buttonStyle(.borderedProminent)
-            .controlSize(.small)
 
             Button("粘贴订阅") {
                 if let clip = NSPasteboard.general.string(forType: .string)?
@@ -86,9 +90,8 @@ struct OverviewView: View {
                     store.showToast("剪贴板未检测到 https:// 订阅链接，请在配置页手动添加", isError: false)
                 }
             }
-            .controlSize(.small)
         }
-        .opaqueCard(padding: 14, highlight: AccentPalette.color(for: store.settings.accent))
+        .opaqueCard(padding: 16, highlight: AccentPalette.color(for: store.settings.accent))
     }
 
     private func driftBanner(_ message: String) -> some View {
@@ -96,7 +99,7 @@ struct OverviewView: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
             Text(message)
-                .font(.callout.weight(.medium))
+                .font(GlazeType.bodyMedium)
             Spacer()
             if store.status.isRunning && store.status.system_proxy {
                 Button("重新应用系统代理") {
@@ -105,13 +108,13 @@ struct OverviewView: View {
                 .controlSize(.small)
             }
         }
-        .opaqueCard(padding: 12, highlight: .orange)
+        .opaqueCard(padding: 14, highlight: .orange)
     }
 
     private var statusBarCard: some View {
         HStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 9) {
                     Circle()
                         .fill(store.status.isRunning ? Color.green : Color.secondary.opacity(0.45))
                         .frame(width: 9, height: 9)
@@ -120,7 +123,7 @@ struct OverviewView: View {
                             ? "正在切换代理状态…"
                             : (store.status.isRunning ? "代理运行中" : "代理已停止")
                     )
-                    .font(.title3.weight(.semibold))
+                    .font(GlazeType.statusTitle)
                     .foregroundStyle(GlassInk.primary(colorScheme))
                     .accessibilityIdentifier("proxy-status-title")
 
@@ -133,11 +136,11 @@ struct OverviewView: View {
                 }
                 HStack(spacing: 8) {
                     Text(store.settings.activeProfile?.name ?? "尚未选择配置")
-                        .font(.callout.weight(.medium))
+                        .font(GlazeType.bodyMedium)
                         .foregroundStyle(GlassInk.secondary(colorScheme))
                     Text("·").foregroundStyle(GlassInk.muted(colorScheme))
                     Text(endpoint)
-                        .font(.callout.monospaced().weight(.medium))
+                        .font(GlazeType.mono)
                         .monospacedDigit()
                         .foregroundStyle(GlassInk.secondary(colorScheme))
                         .accessibilityIdentifier("proxy-endpoint-label")
@@ -167,9 +170,9 @@ struct OverviewView: View {
                             Image(systemName: store.status.isRunning ? "stop.fill" : "play.fill")
                         }
                         Text(store.status.isRunning ? "停止代理" : "启动代理")
-                            .fontWeight(.semibold)
+                            .font(GlazeType.bodySemibold)
                     }
-                    .frame(minWidth: 96)
+                    .frame(minWidth: 100)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(store.status.isRunning ? .red : AccentPalette.color(for: store.settings.accent))
@@ -182,33 +185,35 @@ struct OverviewView: View {
     }
 
     private var kpiStrip: some View {
-        LazyVGrid(
+        let downColor = GlazeChartPalette.download(colorScheme)
+        let upColor = GlazeChartPalette.upload(colorScheme)
+        return LazyVGrid(
             columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4),
             spacing: 12
         ) {
-            kpiCard(
+            smoothRateKpiCard(
                 title: "下载速率",
-                value: formatRate(store.telemetry.down_rate),
+                rate: store.telemetry.down_rate,
                 sub: "累计 \(formatBytes(store.telemetry.download))",
-                dot: .green
+                dot: downColor
             )
-            kpiCard(
+            smoothRateKpiCard(
                 title: "上传速率",
-                value: formatRate(store.telemetry.up_rate),
+                rate: store.telemetry.up_rate,
                 sub: "累计 \(formatBytes(store.telemetry.upload))",
-                dot: .blue
+                dot: upColor
             )
-            kpiCard(
+            numericKpiCard(
                 title: "活动连接",
-                value: "\(store.telemetry.connection_count)",
+                count: store.telemetry.connection_count,
                 sub: store.status.isRunning ? "当前实时会话" : "内核未运行",
                 dot: nil
             )
-            kpiCard(
+            textKpiCard(
                 title: "当前出口",
                 value: activeNodeSummary,
                 sub: "模式 · \(modeLabel)",
-                dot: store.status.isRunning ? .teal : nil
+                dot: store.status.isRunning ? upColor : nil
             )
         }
     }
@@ -231,29 +236,78 @@ struct OverviewView: View {
         }
     }
 
-    private func kpiCard(title: String, value: String, sub: String, dot: Color?) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+    private func smoothRateKpiCard(title: String, rate: UInt64, sub: String, dot: Color) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                if let dot {
-                    Circle().fill(dot).frame(width: 6, height: 6)
-                }
+                Circle().fill(dot).frame(width: 7, height: 7)
                 Text(title)
-                    .font(.caption.weight(.medium))
+                    .font(GlazeType.secondary)
                     .foregroundStyle(GlassInk.secondary(colorScheme))
             }
-            Text(value)
-                .font(.title3.weight(.bold))
-                .foregroundStyle(GlassInk.primary(colorScheme))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
+            SmoothRateText(
+                targetBytesPerSec: rate,
+                isActive: isLiveVisible,
+                font: GlazeType.heroMetric,
+                color: GlassInk.primary(colorScheme)
+            )
             Text(sub)
-                .font(.caption2.weight(.medium))
+                .font(GlazeType.secondary)
                 .monospacedDigit()
                 .foregroundStyle(GlassInk.muted(colorScheme))
                 .lineLimit(1)
         }
-        .opaqueCard(padding: 14)
+        .opaqueCard(padding: 15)
+    }
+
+    private func numericKpiCard(title: String, count: Int, sub: String, dot: Color?) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                if let dot {
+                    Circle().fill(dot).frame(width: 7, height: 7)
+                }
+                Text(title)
+                    .font(GlazeType.secondary)
+                    .foregroundStyle(GlassInk.secondary(colorScheme))
+            }
+            Text("\(count)")
+                .font(GlazeType.heroMetric)
+                .monospacedDigit()
+                .foregroundStyle(GlassInk.primary(colorScheme))
+                .contentTransition(.numericText(value: Double(count)))
+                .animation(.snappy(duration: 0.22, extraBounce: 0), value: count)
+                .lineLimit(1)
+            Text(sub)
+                .font(GlazeType.secondary)
+                .monospacedDigit()
+                .foregroundStyle(GlassInk.muted(colorScheme))
+                .lineLimit(1)
+        }
+        .opaqueCard(padding: 15)
+    }
+
+    private func textKpiCard(title: String, value: String, sub: String, dot: Color?) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                if let dot {
+                    Circle().fill(dot).frame(width: 7, height: 7)
+                }
+                Text(title)
+                    .font(GlazeType.secondary)
+                    .foregroundStyle(GlassInk.secondary(colorScheme))
+            }
+            Text(value)
+                .font(GlazeType.heroMetric)
+                .foregroundStyle(GlassInk.primary(colorScheme))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.72)
+            Text(sub)
+                .font(GlazeType.secondary)
+                .monospacedDigit()
+                .foregroundStyle(GlassInk.muted(colorScheme))
+                .lineLimit(1)
+        }
+        .opaqueCard(padding: 15)
     }
 
     /// Strictly equal-height bottom quick controls using GridRow + matched vertical expansion.
@@ -270,10 +324,11 @@ struct OverviewView: View {
     }
 
     private var systemProxyCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 11) {
             HStack {
                 Label("系统代理", systemImage: "globe")
-                    .font(.headline)
+                    .font(GlazeType.cardTitle)
+                    .foregroundStyle(GlassInk.primary(colorScheme))
                 if store.status.system_proxy {
                     SemanticBadge(text: "已开启", tint: .green)
                 }
@@ -292,7 +347,7 @@ struct OverviewView: View {
             }
             HStack(spacing: 8) {
                 Text("网络服务")
-                    .font(.caption.weight(.medium))
+                    .font(GlazeType.secondary)
                     .foregroundStyle(GlassInk.secondary(colorScheme))
                 Picker(
                     "",
@@ -314,21 +369,21 @@ struct OverviewView: View {
                 Spacer()
                 if !store.status.isRunning {
                     Text("启动代理后可开启")
-                        .font(.caption2.weight(.medium))
+                        .font(GlazeType.secondary)
                         .foregroundStyle(GlassInk.muted(colorScheme))
                 }
             }
-            .frame(minHeight: 24)
+            .frame(minHeight: 26)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .opaqueCard(highlight: store.status.system_proxy ? .green : nil)
     }
 
     private var localProxyCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 8) {
                 Label("终端代理", systemImage: "terminal")
-                    .font(.headline)
+                    .font(GlazeType.cardTitle)
                     .foregroundStyle(GlassInk.primary(colorScheme))
                 SemanticBadge(
                     text: "Mixed :\(activePort)",
@@ -347,17 +402,17 @@ struct OverviewView: View {
             }
             HStack(spacing: 8) {
                 Text("export http_proxy=http://\(endpoint) …")
-                    .font(.caption.monospaced().weight(.medium))
+                    .font(GlazeType.monoSecondary)
                     .monospacedDigit()
                     .foregroundStyle(GlassInk.secondary(colorScheme))
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer()
                 Text("HTTP / SOCKS5")
-                    .font(.caption2.weight(.medium))
+                    .font(GlazeType.secondary)
                     .foregroundStyle(GlassInk.muted(colorScheme))
             }
-            .frame(minHeight: 24)
+            .frame(minHeight: 26)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .opaqueCard()

@@ -109,7 +109,7 @@ struct ProfilesView: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text(profile.name)
-                    .font(.headline)
+                    .font(GlazeType.cardTitle)
                     .lineLimit(1)
                     .help(profile.name)
                 if isActive {
@@ -214,7 +214,7 @@ private struct SubscriptionImportSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("添加 HTTPS 订阅").font(.title3.bold())
+            Text("添加 HTTPS 订阅").font(GlazeType.sheetTitle)
             Form {
                 TextField("名称", text: $name, prompt: Text("例如 机场订阅"))
                 LabeledContent("订阅链接") {
@@ -248,7 +248,7 @@ private struct ShadowsocksImportSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("添加 Shadowsocks 2022").font(.title3.bold())
+            Text("添加 Shadowsocks 2022").font(GlazeType.sheetTitle)
             Form {
                 TextField("名称", text: $name, prompt: Text("例如 自建节点"))
                 TextField("服务器", text: $host, prompt: Text("域名或 IP 地址"))
@@ -289,7 +289,7 @@ private struct RenameProfileSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("重命名配置").font(.title3.bold())
+            Text("重命名配置").font(GlazeType.sheetTitle)
             TextField("新名称", text: $newName)
                 .textFieldStyle(.roundedBorder)
             HStack {
@@ -323,14 +323,14 @@ private struct YamlEditorSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("编辑配置 · \(profile.name)")
-                    .font(.title3.bold())
+                    .font(GlazeType.sheetTitle)
                 Spacer()
                 Text("保存时自动执行 Mihomo YAML 校验")
-                    .font(.caption)
+                    .font(GlazeType.secondary)
                     .foregroundStyle(.secondary)
             }
             TextEditor(text: $yamlText)
-                .font(.system(.callout, design: .monospaced))
+                .font(GlazeType.mono)
                 .padding(8)
                 .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
                 .overlay(
