@@ -137,7 +137,7 @@ struct OverviewView: View {
                 HStack(spacing: 8) {
                     Text(
                         store.status.exit_proxy_enabled
-                            ? (store.status.exit_proxy_name ?? "住宅 IP 出口")
+                            ? "住宅 IP 出口"
                             : (store.settings.activeProfile?.name ?? "尚未选择配置")
                     )
                     .font(GlazeType.bodyMedium)
@@ -231,7 +231,7 @@ struct OverviewView: View {
 
     private var activeNodeSummary: String {
         if store.status.exit_proxy_enabled {
-            return store.status.exit_proxy_name ?? "住宅 IP 出口"
+            return "住宅 IP 出口"
         }
         if store.settings.mode == "direct" {
             return "DIRECT"
@@ -444,15 +444,15 @@ struct OverviewView: View {
     }
 
     private var exitProxyDetail: String {
-        guard let name = store.status.exit_proxy_name else {
+        guard store.status.exit_proxy_name != nil else {
             return "未配置独立住宅出口，可在「设置」页添加 SOCKS5 / HTTP 代理"
         }
         if store.status.exit_proxy_enabled {
-            return "全部出口流量经由 · \(name)"
+            return "全部出口流量已切换至独立住宅线路"
         }
         if store.status.isRunning {
-            return "\(name) · 开启后热切换至独立住宅线路"
+            return "开启后热切换至独立住宅线路"
         }
-        return "\(name) · 启动代理后可热切换"
+        return "启动代理后可热切换"
     }
 }

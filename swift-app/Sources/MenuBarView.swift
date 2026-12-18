@@ -154,7 +154,7 @@ struct MenuBarPopoverView: View {
             if store.status.exit_proxy_enabled {
                 HStack(spacing: 6) {
                     Image(systemName: "house.and.flag.fill").foregroundStyle(.green)
-                    Text("住宅 IP 出口已接管 · \(store.status.exit_proxy_name ?? "")")
+                    Text("住宅 IP 出口已接管")
                         .font(GlazeType.secondary)
                         .lineLimit(1)
                 }
@@ -239,12 +239,9 @@ struct MenuBarPopoverView: View {
                 }
 
                 HStack {
-                    Label(
-                        store.status.exit_proxy_name.map { "住宅 IP（\($0)）" } ?? "住宅 IP 出口",
-                        systemImage: "house.and.flag"
-                    )
-                    .font(GlazeType.bodyMedium)
-                    .lineLimit(1)
+                    Label("住宅 IP 出口", systemImage: "house.and.flag")
+                        .font(GlazeType.bodyMedium)
+                        .lineLimit(1)
                     Spacer()
                     if store.status.exit_proxy_name != nil {
                         Toggle(

@@ -292,7 +292,7 @@ struct SettingsView: View {
 
                 LabeledContent("住宅 IP 出口（独立 SOCKS5 / HTTP）") {
                     HStack(spacing: 8) {
-                        Text(store.status.exit_proxy_name ?? "未配置")
+                        Text(store.status.exit_proxy_name != nil ? "已配置" : "未配置")
                             .font(GlazeType.secondary)
                             .foregroundStyle(.secondary)
                         Button(store.status.exit_proxy_name != nil ? "编辑 / 更换" : "配置住宅 IP") {
