@@ -45,6 +45,10 @@ EOF
 }
 
 run_dir() {
+  if [[ ! "$1" =~ ^[A-Za-z0-9._-]+$ ]]; then
+    echo "error: invalid --run-id '$1' (allowed: [A-Za-z0-9._-]+)" >&2
+    exit 2
+  fi
   echo "/tmp/glaze-verify-$1"
 }
 
