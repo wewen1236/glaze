@@ -142,7 +142,7 @@ struct MenuBarPopoverView: View {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                     Text(drift)
-                        .font(.caption)
+                        .font(GlazeType.badge)
                         .lineLimit(2)
                 }
                 .padding(8)

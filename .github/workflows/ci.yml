@@ -1,0 +1,18 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint-and-rust-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run unified repo lint checks
+        run: bash scripts/check.sh --lint-only
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Type-check Rust core and tests
+        working-directory: rust-core
+        run: cargo check --tests --locked
