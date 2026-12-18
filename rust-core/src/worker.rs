@@ -571,13 +571,6 @@ impl Worker {
         Ok(())
     }
 
-    fn ensure_global_selected(core: &Core, proxies: &BTreeMap<String, core::Proxy>) -> bool {
-        let Some(target) = pick_default_global_target(proxies) else {
-            return false;
-        };
-        core.select("GLOBAL", &target).is_ok()
-    }
-
     fn switch_exit_proxy(&mut self, enabled: bool) -> Result<()> {
         if self.lock_state().status.exit_proxy_enabled == enabled {
             return Ok(());
@@ -593,12 +586,7 @@ impl Worker {
             settings.active().context("请先选用常规代理配置")?
         };
         let mut next = Core::start(&self.binary, &self.root, &settings, profile)?;
-        let mut live = next.poll()?;
-        if !enabled && settings.mode == Mode::Global && Self::ensure_global_selected(&next, &live.proxies) {
-            if let Ok(refreshed) = next.poll() {
-                live = refreshed;
-            }
-        }
+        let live = next.poll()?;
         let rules = next.rules().unwrap_or_default();
         if self.lock_state().status.system_proxy {
             self.sys_proxy.switch_port(&self.root, next.port)?;
@@ -630,12 +618,7 @@ impl Worker {
                     .cloned()
                     .context("请先导入配置或添加节点")?;
                 let mut core = Core::start(&self.binary, &self.root, &settings, &profile)?;
-                let mut live = core.poll()?;
-                if settings.mode == Mode::Global && Self::ensure_global_selected(&core, &live.proxies) {
-                    if let Ok(refreshed) = core.poll() {
-                        live = refreshed;
-                    }
-                }
+                let live = core.poll()?;
                 let rules = core.rules().unwrap_or_default();
                 {
                     let mut st = self.lock_state();
@@ -794,12 +777,9 @@ impl Worker {
                 }
                 if let Some(core) = &self.core {
                     if mode == Mode::Global {
-                        let current_proxies = core
-                            .poll_proxies()
-                            .unwrap_or_else(|_| self.lock_state().proxies.clone());
-                        if Self::ensure_global_selected(core, &current_proxies) {
-                            if let Ok(updated) = core.poll_proxies() {
-                                let mut st = self.lock_state();
+                        if let Ok(updated) = core.poll_proxies() {
+                            let mut st = self.lock_state();
+                            if st.proxies != updated {
                                 st.proxies = updated;
                                 st.revisions.proxies += 1;
                             }
@@ -1083,39 +1063,6 @@ impl Worker {
         self.set_notice("配置已保存");
         Ok(())
     }
-}
-
-pub(crate) fn pick_default_global_target(proxies: &BTreeMap<String, core::Proxy>) -> Option<String> {
-    let global = proxies.get("GLOBAL")?;
-    let is_builtin = |name: &str| {
-        matches!(
-            name,
-            "" | "DIRECT" | "REJECT" | "REJECT-DROP" | "PASS" | "COMPATIBLE" | "GLOBAL"
-        )
-    };
-    if !is_builtin(global.now.as_str()) {
-        return None;
-    }
-    let all = global.all.as_ref()?;
-    if let Some(group_name) = all.iter().find(|name| {
-        !is_builtin(name)
-            && proxies
-                .get(name.as_str())
-                .map(|p| p.all.is_some() && !is_builtin(p.now.as_str()))
-                .unwrap_or(false)
-    }) {
-        return Some(group_name.clone());
-    }
-    if let Some(group_name) = all.iter().find(|name| {
-        !is_builtin(name)
-            && proxies
-                .get(name.as_str())
-                .map(|p| p.all.is_some())
-                .unwrap_or(false)
-    }) {
-        return Some(group_name.clone());
-    }
-    all.iter().find(|name| !is_builtin(name)).cloned()
 }
 
 pub fn file_profile(path: &Path) -> Result<Profile> {

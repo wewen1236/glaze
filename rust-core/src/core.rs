@@ -244,7 +244,7 @@ impl Core {
             }
             thread::sleep(Duration::from_millis(80));
         };
-        Ok(Self {
+        let core = Self {
             child,
             api,
             tunnel,
@@ -254,7 +254,11 @@ impl Core {
             ema_down: 0.0,
             version,
             port,
-        })
+        };
+        if settings.mode == Mode::Global {
+            core.ensure_global_selected();
+        }
+        Ok(core)
     }
 
     pub fn exited(&mut self) -> Result<bool> {
@@ -273,7 +277,20 @@ impl Core {
             .json(&serde_json::json!({"mode": mode.key()}))
             .send()?
             .error_for_status()?;
+        if mode == Mode::Global {
+            self.ensure_global_selected();
+        }
         Ok(())
+    }
+
+    fn ensure_global_selected(&self) {
+        let Ok(proxies) = self.poll_proxies() else {
+            return;
+        };
+        let Some(target) = pick_default_global_target(&proxies) else {
+            return;
+        };
+        let _ = self.select("GLOBAL", &target);
     }
 
     pub fn select(&self, group: &str, name: &str) -> Result<()> {
@@ -481,4 +498,37 @@ pub fn logs(root: &Path) -> Result<String> {
     let mut buffer = Vec::new();
     file.take(16 * 1024).read_to_end(&mut buffer)?;
     Ok(String::from_utf8_lossy(&buffer).into_owned())
+}
+
+fn pick_default_global_target(proxies: &BTreeMap<String, Proxy>) -> Option<String> {
+    let global = proxies.get("GLOBAL")?;
+    let is_builtin = |name: &str| {
+        matches!(
+            name,
+            "" | "DIRECT" | "REJECT" | "REJECT-DROP" | "PASS" | "COMPATIBLE" | "GLOBAL"
+        )
+    };
+    if !is_builtin(global.now.as_str()) {
+        return None;
+    }
+    let all = global.all.as_ref()?;
+    if let Some(group_name) = all.iter().find(|name| {
+        !is_builtin(name)
+            && proxies
+                .get(name.as_str())
+                .map(|p| p.all.is_some() && !is_builtin(p.now.as_str()))
+                .unwrap_or(false)
+    }) {
+        return Some(group_name.clone());
+    }
+    if let Some(group_name) = all.iter().find(|name| {
+        !is_builtin(name)
+            && proxies
+                .get(name.as_str())
+                .map(|p| p.all.is_some())
+                .unwrap_or(false)
+    }) {
+        return Some(group_name.clone());
+    }
+    all.iter().find(|name| !is_builtin(name)).cloned()
 }
