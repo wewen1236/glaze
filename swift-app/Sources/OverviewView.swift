@@ -394,7 +394,7 @@ struct OverviewView: View {
     }
 
     private var exitProxyCard: some View {
-        let configured = store.status.exit_proxy_name != nil
+        let configured = store.status.exit_proxy_configured
         let canSwitch = configured && store.status.isRunning && !store.isSwitching
         return VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 8) {
@@ -444,7 +444,7 @@ struct OverviewView: View {
     }
 
     private var exitProxyDetail: String {
-        guard store.status.exit_proxy_name != nil else {
+        guard store.status.exit_proxy_configured else {
             return "未配置独立住宅出口，可在「设置」页添加 SOCKS5 / HTTP 代理"
         }
         if store.status.exit_proxy_enabled {

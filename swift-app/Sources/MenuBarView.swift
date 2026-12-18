@@ -243,7 +243,7 @@ struct MenuBarPopoverView: View {
                         .font(GlazeType.bodyMedium)
                         .lineLimit(1)
                     Spacer()
-                    if store.status.exit_proxy_name != nil {
+                    if store.status.exit_proxy_configured {
                         Toggle(
                             "",
                             isOn: Binding(

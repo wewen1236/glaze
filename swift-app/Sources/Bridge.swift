@@ -25,7 +25,7 @@ struct TelemetryModel: Codable, Equatable {
 struct StatusModel: Codable, Equatable {
     var running_version: String? = nil
     var active_port: UInt16? = nil
-    var exit_proxy_name: String? = nil
+    var exit_proxy_configured: Bool = false
     var exit_proxy_enabled: Bool = false
     var system_proxy: Bool = false
     var services: [String] = []

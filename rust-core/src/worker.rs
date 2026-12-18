@@ -135,7 +135,7 @@ pub struct TelemetrySlice {
 pub struct StatusSlice {
     pub running_version: Option<String>,
     pub active_port: Option<u16>,
-    pub exit_proxy_name: Option<String>,
+    pub exit_proxy_configured: bool,
     pub exit_proxy_enabled: bool,
     pub system_proxy: bool,
     pub services: Vec<String>,
@@ -241,17 +241,17 @@ pub fn launch(
         }
         let services = worker.sys_proxy.services().unwrap_or_default();
         let initial_logs = core::logs(&worker.root).unwrap_or_default();
-        let exit_name = match Profile::load_exit_proxy(&worker.root) {
-            Ok(p) => p.map(|x| x.name),
+        let exit_configured = match Profile::load_exit_proxy(&worker.root) {
+            Ok(p) => p.is_some(),
             Err(error) => {
                 worker.set_error(error);
-                None
+                false
             }
         };
         let auto_start_ready = {
             let mut st = worker.lock_state();
             st.status.services = services;
-            st.status.exit_proxy_name = exit_name;
+            st.status.exit_proxy_configured = exit_configured;
             st.logs = initial_logs;
             st.revisions.status += 1;
             st.revisions.logs += 1;
@@ -709,7 +709,7 @@ impl Worker {
                 profile.save_exit_proxy(&self.root)?;
                 {
                     let mut st = self.lock_state();
-                    st.status.exit_proxy_name = Some(profile.name);
+                    st.status.exit_proxy_configured = true;
                     st.revisions.status += 1;
                 }
                 self.set_notice("住宅 IP 出口配置已保存");
@@ -721,7 +721,7 @@ impl Worker {
                 Profile::clear_exit_proxy(&self.root)?;
                 {
                     let mut st = self.lock_state();
-                    st.status.exit_proxy_name = None;
+                    st.status.exit_proxy_configured = false;
                     st.revisions.status += 1;
                 }
                 self.set_notice("已清除住宅 IP 出口配置");
