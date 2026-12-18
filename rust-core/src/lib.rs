@@ -372,6 +372,27 @@ mod tests {
         }
     }
 
+    /// Panic-safe RAII guard ensuring C-ABI test engines always tear down worker/mihomo on unwind.
+    struct TestEngineGuard(*mut GlazeEngine);
+    impl TestEngineGuard {
+        fn new(eng: GlazeEngine) -> Self {
+            Self(Box::into_raw(Box::new(eng)))
+        }
+        fn as_ptr(&self) -> *mut GlazeEngine {
+            self.0
+        }
+    }
+    impl Drop for TestEngineGuard {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe {
+                    glaze_engine_destroy(self.0);
+                }
+                self.0 = std::ptr::null_mut();
+            }
+        }
+    }
+
     fn sample_yaml() -> String {
         "proxy-groups:\n  - name: Local Check\n    type: select\n    proxies: [DIRECT, REJECT]\nrules:\n  - 'DOMAIN-SUFFIX,localhost,DIRECT'\n  - 'MATCH,Local Check'\n".into()
     }
@@ -914,7 +935,7 @@ rules:
 
         let (tx, rx) = mpsc::channel::<serde_json::Value>();
         let stub = Arc::new(StubSystemProxy::new());
-        let eng = create_engine_internal(
+        let eng = TestEngineGuard::new(create_engine_internal(
             dir.path().to_path_buf(),
             binary,
             stub,
@@ -923,8 +944,8 @@ rules:
                     let _ = tx.send(v);
                 }
             }),
-        )?;
-        let raw = Box::into_raw(Box::new(eng));
+        )?);
+        let raw = eng.as_ptr();
         let _ = rx.recv_timeout(Duration::from_secs(3))?;
 
         let send_json = |v: serde_json::Value| unsafe {
@@ -968,9 +989,7 @@ rules:
         assert!(switched_ok, "Switching to GLOBAL mode must auto-select PROXY instead of DIRECT");
 
         send_json(serde_json::json!({"type": "stop"}));
-        unsafe {
-            glaze_engine_destroy(raw);
-        }
+        drop(eng);
         Ok(())
     }
 }

@@ -159,9 +159,8 @@ glaze/
 ├── docs/media/                # 官方截图与演示视频 / GIF
 ├── scripts/
 │   ├── build-app.sh           # 可移植编译脚本：构建静态库 + SwiftUI 并签名打包 dist/Glaze.app
-│   ├── test-spline.sh         # 波形缓出、1 Hz 速率平滑与单位迟滞不变量测试
-│   └── check-oss-hygiene.sh   # 开源卫生、顶栏单层胶囊与字号下限门禁
-├── .cursor/skills/verify-glaze/  # 隔离式端到端验证技能与控制脚本
+│   ├── check.sh               # 统一检查门禁：静态架构/卫生校验 + Rust 单元测试 + 波形/速率测试
+│   └── test-spline.sh         # 波形缓出、1 Hz 速率平滑与单位迟滞不变量测试
 └── SPEC.md                    # 产品与架构规格文档
 ```
 

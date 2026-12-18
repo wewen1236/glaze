@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -6,6 +7,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var reopenMainWindow: (() -> Void)?
     weak var mainWindow: NSWindow?
     private var observers: [NSObjectProtocol] = []
+    private var signalSources: [DispatchSourceSignal] = []
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        installTerminationSignalHandlers()
+    }
+
+    /// Ensures SIGTERM/SIGINT tear down the Rust engine (killing child mihomo & restoring system proxy)
+    /// rather than leaving orphaned mihomo processes behind.
+    private func installTerminationSignalHandlers() {
+        guard signalSources.isEmpty else { return }
+        for sig in [SIGTERM, SIGINT] {
+            signal(sig, SIG_IGN)
+            let src = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+            src.setEventHandler { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.detachObservers()
+                    self?.store?.shutdown()
+                    Darwin.exit(0)
+                }
+            }
+            src.resume()
+            signalSources.append(src)
+        }
+    }
 
     func attachMainWindow(_ window: NSWindow) {
         guard mainWindow !== window else { return }
