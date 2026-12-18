@@ -23,6 +23,9 @@
   <img src="https://img.shields.io/badge/macOS-26.0%2B%20Apple%20Silicon-05A3B8?style=flat-square" alt="macOS 26+ Apple Silicon" />
   <img src="https://img.shields.io/badge/Rust%20Core-%3C0.25%20MiB%20Heap-111827?style=flat-square" alt="Rust Core <0.25 MiB Heap" />
   <img src="https://img.shields.io/badge/Zero%20Sudo-Pure%20User--Space-10B981?style=flat-square" alt="Zero Sudo Pure User-Space" />
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-GPL--3.0-6366F1?style=flat-square" alt="GPL-3.0 License" />
+  </a>
 </p>
 
 <p align="center">
@@ -259,4 +262,5 @@ bash scripts/check.sh
 ## 致谢与反馈
 
 - 代理数据面由上游开源项目 [Mihomo (MetaCubeX)](https://github.com/MetaCubeX/mihomo) 强力驱动。
+- 本项目基于 [GNU GPL-3.0](LICENSE) 开源协议发布，与打包分发的 Mihomo 内核协议保持一致。
 - 如果 Glaze 对你有帮助，欢迎点一颗 **Star ⭐** 支持！使用中遇到任何问题或功能建议，欢迎前往 [**Issues**](https://github.com/wewen1236/glaze/issues) 反馈交流。
