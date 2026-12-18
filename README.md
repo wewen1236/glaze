@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  🎬 <a href="https://github.com/wewen1236/glaze/releases/download/v1.0.0/glaze-demo.mp4"><strong>观看 / 下载高清 1080p 演示视频（glaze-demo.mp4）</strong></a>
+  🎬 <a href="https://github.com/wewen1236/glaze/releases/latest/download/glaze-demo.mp4"><strong>观看 / 下载高清 1080p 演示视频（glaze-demo.mp4）</strong></a>
   &nbsp;·&nbsp;
   📦 <a href="https://github.com/wewen1236/glaze/releases/latest"><strong>前往 Releases 下载 Glaze.app</strong></a>
 </p>
@@ -71,7 +71,7 @@
 
 ### 第一步：下载与安装
 
-1. 前往 [GitHub Releases](https://github.com/wewen1236/glaze/releases/latest) 下载最新版 `Glaze-v1.0.0-arm64.zip`。
+1. 前往 [GitHub Releases](https://github.com/wewen1236/glaze/releases/latest) 下载最新的 `Glaze-v*-arm64.zip` 安装包。
 2. 解压后将 **`Glaze.app`** 拖入 `/Applications`（应用程序）目录。
 3. 由于本开源版本使用 Ad-hoc 本地签名（未经 Apple 付费公证），**首次打开**如系统提示“无法验证开发者”或“已损坏”，请在终端执行一次以下命令解除隔离属性后即可正常打开：
 

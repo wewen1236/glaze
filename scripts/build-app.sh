@@ -105,7 +105,14 @@ if [[ -f "assets/app-icon.png" ]] && command -v sips >/dev/null 2>&1 && command 
   rm -rf "$icon_tmp"
 fi
 
-cat > "$app/Contents/Info.plist" <<'PLIST'
+APP_VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' rust-core/Cargo.toml | head -n 1)"
+if [[ -z "$APP_VERSION" ]]; then
+  echo "error: failed to read package version from rust-core/Cargo.toml" >&2
+  exit 1
+fi
+APP_BUILD="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
+
+cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -116,8 +123,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>CFBundleDisplayName</key><string>Glaze</string>
     <key>CFBundleIconFile</key><string>Glaze.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.0.0</string>
-    <key>CFBundleVersion</key><string>100</string>
+    <key>CFBundleShortVersionString</key><string>${APP_VERSION}</string>
+    <key>CFBundleVersion</key><string>${APP_BUILD}</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>LSMinimumSystemVersion</key><string>26.0</string>
 </dict>
